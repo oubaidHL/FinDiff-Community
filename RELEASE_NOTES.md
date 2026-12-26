@@ -19,6 +19,8 @@ Your data is kept. FinDiff brings its own database up to date at the first start
 
 **Do you open FinDiff from another computer?** The Docker files and commands we give now open port 8080 only on the computer FinDiff runs on. If you take the new `docker-compose.yml` or the new `docker run` command, change `127.0.0.1:8080:8080` back to `8080:8080`, and put HTTPS in front of it (a reverse proxy). If you keep your own file and only pull the new image, nothing changes: your port setting stays as it is. We advise the new setting to everybody who opens FinDiff only on the same computer or through a proxy on it.
 
+**Make dumps of some large tables again.** A dump made by 1.1.1 can lack rows of a table with more than 2,000 rows and one of the key columns listed in point 11, or hold rows twice, although it says "succeeded".
+
 1. **Make a backup first.** Settings → Backup → *Download backup*, or stop FinDiff and copy its data folder. Keep your `FINDIFF_MASTER_KEY` with it. There is no way back to 1.1.1 without that backup. The downloaded file does not hold the dump files or the attachments of the AI Copilot; copy the data folder if you need them. To go back, stop FinDiff, put the file back in the data folder (`/data` in the container) as `findiff.db`, delete `findiff.db-wal` and `findiff.db-shm` next to it, and start `oubaidhl/findiff:1.1.1` with the same key.
 2. **The first scan reads every watched table completely**, also tables that are normally read in part. It takes longer than usual, once. Changes made while FinDiff was stopped are reported.
 3. **Switched-off columns are now really ignored.** In 1.1.1 a column whose *Monitored* box was not ticked was still reported. That stops now. After the update a message lists these columns for editors and administrators: tick a column again if you want to see its changes.
@@ -36,7 +38,6 @@ Your data is kept. FinDiff brings its own database up to date at the first start
     - SQLite: a date that is not the last column of the key
 
     The first scan adds the missing rows to the copy. They are not reported as new, because FinDiff cannot tell which of them are. Only on SQLite, rows of a day that is not in the old copy at all are reported as new. System Health names each table and the number of rows. With a `DECIMAL`, `NUMERIC` or `TIME` key on SQL Server every scan of 1.1.1 failed, so nothing before the first scan is in the history.
-12. **Make dumps of such tables again.** A dump made by 1.1.1 can lack rows of a table with one of these keys and more than 2,000 rows, or hold rows twice, although it says "succeeded".
 
 ## Security
 
