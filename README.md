@@ -15,7 +15,7 @@ image ([`oubaidhl/findiff`](https://hub.docker.com/r/oubaidhl/findiff)) that
 you run against your own infrastructure and your own data.
 
 - Website: https://findiff.fr
-- Latest release: **v1.1.1** (see [What's new](#whats-new-in-v110) and [Updating FinDiff](#updating-findiff))
+- Latest release: **v1.2.0**. It closes security holes: everybody should update (see [What's new](#whats-new-in-v120), the [release notes](RELEASE_NOTES.md) and [Updating FinDiff](#updating-findiff))
 - Docker Hub: https://hub.docker.com/r/oubaidhl/findiff
 - Author: [Oubaid HL](https://github.com/oubaidHL) — [LinkedIn](https://www.linkedin.com/in/oubaidhlaimi)
 
@@ -23,7 +23,7 @@ you run against your own infrastructure and your own data.
 
 ## Table of contents
 
-0. [What's new in v1.1.0](#whats-new-in-v110)
+0. [What's new in v1.2.0](#whats-new-in-v120)
 1. [About FinDiff](#about-findiff)
 2. [The story behind it](#the-story-behind-it)
 3. [Core guarantee: read-only, always](#core-guarantee-read-only-always)
@@ -41,7 +41,21 @@ you run against your own infrastructure and your own data.
 
 ---
 
-## What's new in v1.1.0
+## What's new in v1.2.0
+
+**This release closes security holes. Everybody should update.** Read ["Before you update"](RELEASE_NOTES.md#before-you-update) first: make a backup, and know that the first scan reads every watched table completely.
+
+- **Changes are recorded exactly.** A scan that fails, is stopped or is killed no longer loses changes. Several column and key types that 1.1.1 read wrongly or only in part are now read completely, and a full scan checks its row count.
+- **Choose per table what a scan reads and how often**, in Schema Manager, and watch all tables with one click.
+- **Switched-off columns are really ignored**: no history, no alerts, no drift.
+- **Row history**: every recorded change of one row.
+- **Archives you can download**: old history is written to a zip before it is deleted.
+- **Data quality rules run once a day** and send an alert when a rule starts to fail. An announced change that did not happen sends an alert too.
+- **Port 8080 is open only on the computer itself** in all commands and files here. See [opening FinDiff to other computers](#opening-findiff-to-other-computers).
+
+Everything is in the [release notes](RELEASE_NOTES.md).
+
+### Earlier: v1.1.0
 
 - **Share data without the personal parts.** Anonymise a dump while it is exported: realistic fake names, emails, phones and IBANs, shape-preserving hashes, masks or empty values, by column pattern, with reusable **templates** and a review screen that shows real sample rows before you share anything.
 - **Send dumps to your own storage.** S3-compatible buckets (AWS, Cloudflare R2, MinIO, Backblaze, Wasabi), Azure Blob, SFTP (most NAS devices) or a mounted folder, per export or per schedule, with remote retention and a real connection test.
@@ -162,7 +176,10 @@ replacing data needs you to type the database name.
 **Change detection**
 - Row-level SHA-256 diffing between snapshots — every `INSERT`, `UPDATE`,
   and `DELETE` is detected and recorded with full before/after values.
-- Configurable snapshot interval per database.
+- Configurable snapshot interval per database, and per table: choose in Schema Manager what a scan
+  reads (the whole table, the rows with a newer date or number, or the engine's change feed) and how often.
+- **Per-column monitoring**: a column you switch off is left out of history, alerts and drift.
+- **Row history**: every recorded change of one row, from any change in the timeline.
 - **Live Diff Timeline** over WebSocket — new changes appear in the UI the
   moment they're detected, no page refresh needed.
 - Filterable, paginated history: filter by change type, table name, date
@@ -186,14 +203,16 @@ replacing data needs you to type the database name.
 
 **Access & evidence**
 - Roles (viewer, editor, administrator), OpenID Connect **single sign-on** with PKCE and group-to-role mapping, **two-factor sign-in**, and an **audit log** of sensitive actions.
-- **Data quality rules** (unique, required, numeric range) with real violation counts, a monitoring-coverage check, and **scheduled compliance reports** (weekly or monthly PDF by email).
+- **Data quality rules** (unique, required, numeric range) with real violation counts, checked once a day with an alert when a rule starts to fail, a monitoring-coverage check, and **scheduled compliance reports** (weekly or monthly PDF by email).
 - **Exact change feeds** for very large tables: PostgreSQL logical decoding, MySQL/MariaDB binary log, SQL Server Change Tracking and Oracle SCN, opt-in.
 
 **Alerting & retention**
 - Alert dispatch to Slack, Microsoft Teams, email (SMTP), or any generic
   HTTP webhook, fired automatically on every detected change.
-- Configurable retention window with automatic export-to-archive before
-  pruning old history, so nothing is silently lost.
+- **Expected changes**: announce a planned change; you are told when it did not happen.
+- Configurable retention window. Old history is written to a zip archive before it is
+  deleted (on by default), and administrators can download the archives. FinDiff never
+  deletes them: watch the disk space.
 
 **AI Copilot**
 - Provider-agnostic: OpenAI, Anthropic Claude, Google Gemini, Ollama, LM
@@ -204,7 +223,7 @@ replacing data needs you to type the database name.
   health events.
 - **Auto-Profile**: AI-suggested business labels/descriptions for unmapped
   columns — always surfaced for review, never auto-applied.
-- **Persistent, named conversation history** — rename, revisit, and
+- **Persistent, named and private conversation history** — rename, revisit, and
   continue past conversations, each replaying recent context so follow-up
   questions build on what was already discussed.
 - **File uploads**, including PDF text extraction, with a configurable max
@@ -217,8 +236,8 @@ replacing data needs you to type the database name.
   one-click copy button, and can respond in your chosen UI language.
 
 **Accounts & UI**
-- Multi-user accounts: any logged-in user can invite another, who is forced
-  through a password change on first login. The built-in `admin` bootstrap
+- Multi-user accounts with roles: administrators create accounts, and a new
+  user is forced through a password change on first login. The built-in `admin` bootstrap
   account and the last remaining account can never be deleted, so an
   instance can never lock itself out.
 - Self-service password change for every account.
@@ -255,7 +274,7 @@ is nothing else to install.
 ```bash
 docker run -d \
   --name findiff \
-  -p 8080:8080 \
+  -p 127.0.0.1:8080:8080 \
   -e FINDIFF_MASTER_KEY="$(openssl rand -base64 32)" \
   -e FINDIFF_ADMIN_USERNAME=admin \
   -e FINDIFF_ADMIN_PASSWORD="change-this-immediately" \
@@ -267,10 +286,29 @@ Then open `http://localhost:8080`, log in with the admin credentials you
 set above, and add your first monitored database from **Databases → Add
 database**.
 
+**Only this computer can open FinDiff.** `127.0.0.1` in the port line does that. To open it to other
+computers, see [below](#opening-findiff-to-other-computers).
+
 > **Important:** `FINDIFF_MASTER_KEY` encrypts every monitored database's
 > connection details at rest. Generate it once, store it somewhere safe
 > (a secrets manager, not source control), and never change or lose it —
 > losing it makes every stored connection unrecoverable.
+
+### Opening FinDiff to other computers
+
+Change `127.0.0.1:8080:8080` to `8080:8080` in your command or compose file, start the container
+again, and put HTTPS in front of it with a reverse proxy.
+
+- **The proxy runs on the same computer:** keep `127.0.0.1:8080:8080` and let the proxy forward to
+  `http://127.0.0.1:8080`.
+- **The proxy runs in the same Docker network:** it uses `http://findiff:8080`. The port line is not
+  needed at all.
+- **The proxy runs on another computer:** use the address it reaches, for example
+  `192.0.2.10:8080:8080`.
+
+Set `FINDIFF_PUBLIC_URL` to the address people type.
+
+If you only pull a new image, your own port setting stays as it is.
 
 ## Preparing a production deployment
 
@@ -306,7 +344,8 @@ database**.
 
 4. **Put a reverse proxy with TLS in front of it.** FinDiff does not
    terminate TLS itself; run it behind nginx, Caddy, Traefik, or your
-   platform's ingress/load balancer, and only expose HTTPS externally.
+   platform's ingress/load balancer, and only expose HTTPS externally. See
+   [Opening FinDiff to other computers](#opening-findiff-to-other-computers).
 
 5. **Set the bootstrap admin account** via `FINDIFF_ADMIN_USERNAME` /
    `FINDIFF_ADMIN_PASSWORD` on first run (only used if no user exists yet
@@ -317,8 +356,8 @@ database**.
 
 6. **Configure retention** (Settings → Retention, and Settings → AI
    Copilot for chat/upload retention) to a window appropriate for your
-   compliance requirements — FinDiff exports data to an archive before
-   pruning it, so nothing is silently destroyed.
+   compliance requirements. Old history is written to a zip archive in
+   `/data/exports` before it is deleted; the archives hold real values.
 
 7. **Configure alerting** (Settings → Alerts) so changes to critical tables
    reach the right Slack channel, Teams channel, email distribution list,
@@ -332,7 +371,9 @@ services:
     image: oubaidhl/findiff:latest
     restart: unless-stopped
     ports:
-      - "8080:8080"
+      # Only this computer can open FinDiff. To open it to other computers, change the next line to
+      # "8080:8080", and put HTTPS in front of it (a reverse proxy).
+      - "127.0.0.1:8080:8080"
     environment:
       FINDIFF_MASTER_KEY: "${FINDIFF_MASTER_KEY}"
       FINDIFF_ADMIN_USERNAME: "${FINDIFF_ADMIN_USERNAME}"
@@ -355,16 +396,16 @@ trying the app itself against a disposable database — not building it from
 source. The fastest way:
 
 ```bash
-# 1. Start a throwaway Postgres database for testing
-docker run -d --name findiff-demo-db \
+# 1. Start a throwaway Postgres database for testing, in a network of its own
+docker network create findiff-demo
+docker run -d --name findiff-demo-db --network findiff-demo \
   -e POSTGRES_PASSWORD=findiff \
   -e POSTGRES_DB=findiff_demo \
-  -p 5433:5432 \
   postgres:16
 
 # 2. Start FinDiff, pointed at a local scratch data directory
-docker run -d --name findiff-dev \
-  -p 8080:8080 \
+docker run -d --name findiff-dev --network findiff-demo \
+  -p 127.0.0.1:8080:8080 \
   -e FINDIFF_MASTER_KEY="$(openssl rand -base64 32)" \
   -e FINDIFF_ADMIN_USERNAME=admin \
   -e FINDIFF_ADMIN_PASSWORD=devpassword \
@@ -373,9 +414,10 @@ docker run -d --name findiff-dev \
 ```
 
 Then log in at `http://localhost:8080`, add the throwaway Postgres database
-from **Databases → Add database** using host `host.docker.internal`
-(or your Docker network's DNS name), port `5433`, database `findiff_demo`,
-and scan its schema. Create a table, insert a few rows, map it in Schema
+from **Databases → Add database** using host `findiff-demo-db`, port `5432`,
+user `postgres`, password `findiff`, database `findiff_demo`,
+and scan its schema. (`docker exec -it findiff-demo-db psql -U postgres findiff_demo`
+opens a prompt to create tables and rows.) Create a table, insert a few rows, map it in Schema
 Manager, trigger a manual snapshot, mutate a row, snapshot again, and watch
 the change appear live in the Diff Timeline — a self-contained way to see
 every core feature without touching anything real.
@@ -385,6 +427,7 @@ When you're done, tear both containers down:
 ```bash
 docker rm -f findiff-dev findiff-demo-db
 docker volume rm findiff_dev_data
+docker network rm findiff-demo
 ```
 
 ## Configuration reference
@@ -398,7 +441,7 @@ All configuration is via environment variables.
 | `FINDIFF_ADMIN_PASSWORD` | No | — | Password for the bootstrap admin account. If neither admin variable is set and no user exists, login will fail until you set them and restart. |
 | `FINDIFF_PORT` | No | `8080` | Port the HTTP server listens on inside the container. |
 | `FINDIFF_DATA_DIR` | No | `/data` in the image, `./data` locally | Where FinDiff's local SQLite store, encrypted credentials, dump files and AI attachment uploads live. Always mount this as a persistent volume. |
-| `FINDIFF_PUBLIC_URL` | No | — | The address people use (for example `https://findiff.example.com`). Used in share links and as the single sign-on redirect address. Set it whenever FinDiff is behind a proxy. |
+| `FINDIFF_PUBLIC_URL` | No | — | The address people use (for example `https://findiff.example.com`). Used in share links and as the single sign-on redirect address. Set it whenever FinDiff is behind a proxy: over plain HTTP, signing in can be refused without it. |
 | `FINDIFF_METRICS_TOKEN` | No | unset | Bearer token that enables `GET /api/metrics` for Prometheus. Unset means the endpoint returns 404. |
 | `FINDIFF_MAX_UPLOAD_GB` | No | `10` | Largest dump file that can be uploaded, in GB. |
 | `FINDIFF_SECRETS_DIR` / `FINDIFF_SECRET_*` | No | `/run/secrets` | Where `${file:NAME}` and `${env:NAME}` references in connection strings are read from, so passwords can stay out of FinDiff. |
@@ -470,10 +513,12 @@ docker compose up -d
 ```
 
 Your data, keys and dumps live in the mounted volume and are kept, and database migrations
-run automatically at start. Before a big jump, download a backup from **Settings → Backup**
-and keep the same `FINDIFF_MASTER_KEY`. To pin a release instead of following `latest`, use
-the tag, for example `oubaidhl/findiff:1.1.1`. If an update exits with `attempt to write a readonly database`, you are on 1.1.0 with a data
-volume made by an older image: pull **1.1.1**, which repairs the volume's ownership automatically
+run automatically at start. **Before you update to 1.2.0**, read
+["Before you update"](RELEASE_NOTES.md#before-you-update): download a backup from **Settings →
+Backup** and keep the same `FINDIFF_MASTER_KEY`; without a backup there is no way back to 1.1.1.
+Your own port setting is kept. To pin a release instead of following `latest`, use
+the tag, for example `oubaidhl/findiff:1.2.0`. If an update exits with `attempt to write a readonly database`, you are on 1.1.0 with a data
+volume made by an older image: pull **1.1.1 or newer**, which repairs the volume's ownership automatically
 at start (the server itself still runs as an unprivileged user). Releases are listed under
 [Releases](https://github.com/oubaidHL/FinDiff-Community/releases).
 
@@ -496,9 +541,9 @@ builds. This repository exists to document the product for the community —
 feature requests and bug reports are welcome via GitHub Issues here.
 
 **Can more than one person use the same FinDiff instance?**
-Yes — any logged-in user can invite another from Settings → Users. This is
-a flat, shared-trust model (no roles/permission levels) intended for a
-small team sharing one instance, not a multi-tenant permission system.
+Yes. Administrators create accounts under Settings → Users, each with a role
+(viewer, editor or administrator). Single sign-on and two-factor sign-in are
+available. All users of an instance see the same monitored databases.
 
 **What happens if I lose `FINDIFF_MASTER_KEY`?**
 Every monitored database's stored connection details become permanently
