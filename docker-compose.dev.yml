@@ -1,0 +1,94 @@
+# Local development only: five seeded, throwaway databases (one per engine)
+# with an identical logical schema (TBL_PARAM_RATES / TBL_RISK_TIERS /
+# TBL_AUDIT_LOG) so the diff engine can be built and demoed without touching
+# a real institution's database. Non-default host ports avoid colliding with
+# any locally-installed DB engines. Their passwords are public, so only this
+# computer can reach them.
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_PASSWORD: findiff
+      POSTGRES_DB: findiff_demo
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - ./docker/seed/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mysql:
+    image: mysql:8
+    environment:
+      MYSQL_ROOT_PASSWORD: findiff
+      MYSQL_DATABASE: findiff_demo
+    ports:
+      - "127.0.0.1:3307:3306"
+    volumes:
+      - ./docker/seed/mysql/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-pfindiff"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mariadb:
+    image: mariadb:11
+    environment:
+      MARIADB_ROOT_PASSWORD: findiff
+      MARIADB_DATABASE: findiff_demo
+    ports:
+      - "127.0.0.1:3308:3306"
+    volumes:
+      - ./docker/seed/mariadb/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  mssql:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    environment:
+      ACCEPT_EULA: "Y"
+      SA_PASSWORD: "Findiff!2026"
+      MSSQL_PID: Developer
+    ports:
+      - "127.0.0.1:1434:1433"
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P $$SA_PASSWORD -Q 'SELECT 1' || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  mssql-init:
+    image: mcr.microsoft.com/mssql/server:2022-latest
+    depends_on:
+      mssql:
+        condition: service_healthy
+    environment:
+      SA_PASSWORD: "Findiff!2026"
+      MSSQL_HOST: mssql
+    volumes:
+      - ./docker/seed/mssql/init.sql:/seed/init.sql:ro
+      - ./docker/scripts/mssql-init.sh:/mssql-init.sh:ro
+    entrypoint: ["/bin/sh", "/mssql-init.sh"]
+
+  oracle:
+    image: gvenzl/oracle-free:23-slim
+    environment:
+      ORACLE_PASSWORD: findiff
+      APP_USER: findiff
+      APP_USER_PASSWORD: findiff
+    ports:
+      - "127.0.0.1:1522:1521"
+    volumes:
+      - ./docker/seed/oracle/init.sql:/container-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD", "healthcheck.sh"]
+      interval: 10s
+      timeout: 5s
+      retries: 20

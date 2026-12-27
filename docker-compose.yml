@@ -1,0 +1,26 @@
+# Production deployment: a single FinDiff container. Point it at your real
+# databases through the UI after first login — no seeded test databases here.
+services:
+  findiff:
+    build: .
+    image: findiff:latest
+    ports:
+      # Only this computer can open FinDiff. To open it to other computers, change the next line to
+      # "8080:8080", and put HTTPS in front of it (a reverse proxy).
+      - "127.0.0.1:8080:8080"
+    environment:
+      FINDIFF_MASTER_KEY: ${FINDIFF_MASTER_KEY:?set a base64 32-byte key, e.g. openssl rand -base64 32}
+      FINDIFF_ADMIN_USERNAME: ${FINDIFF_ADMIN_USERNAME:-admin}
+      FINDIFF_ADMIN_PASSWORD: ${FINDIFF_ADMIN_PASSWORD:?set an initial admin password}
+      # Optional: see .env.example
+      FINDIFF_PUBLIC_URL: ${FINDIFF_PUBLIC_URL:-}
+      FINDIFF_METRICS_TOKEN: ${FINDIFF_METRICS_TOKEN:-}
+      FINDIFF_MAX_UPLOAD_GB: ${FINDIFF_MAX_UPLOAD_GB:-10}
+      FINDIFF_UPDATE_CHECK: ${FINDIFF_UPDATE_CHECK:-true}
+      FINDIFF_UPDATE_URL: ${FINDIFF_UPDATE_URL:-}
+    volumes:
+      - findiff-data:/data
+    restart: unless-stopped
+
+volumes:
+  findiff-data:

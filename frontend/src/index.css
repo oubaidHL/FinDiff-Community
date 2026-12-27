@@ -1,0 +1,134 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+
+@import "tailwindcss";
+
+/*
+ * FinDiff design tokens. Deliberately NOT the stock shadcn zinc/slate
+ * defaults — a single distinctive teal accent, a near-black/near-white
+ * neutral base, and green/red/amber reserved exclusively for diff semantics
+ * (INSERT/DELETE/UPDATE) so they stay meaningful everywhere else in the UI.
+ */
+:root {
+  color-scheme: light; /* native controls: scrollbars, date pickers, select menus */
+  --background: #f7f8fa;
+  --foreground: #14181d;
+  --card: #ffffff;
+  --card-foreground: #14181d;
+  --border: #e2e5e9;
+  --muted: #eef0f3;
+  --muted-foreground: #5b6470; /* 5.3:1 on --muted, 6.0:1 on white */
+
+  /* Darkened from #0ea5a0 (3.0:1 against white) so white text on it and the
+     brand colour used as text on tinted backgrounds both clear WCAG AA 4.5:1. */
+  --primary: #0a706c;
+  --primary-foreground: #ffffff;
+  --ring: #0a706c;
+
+  --radius: 0.625rem;
+
+  /* Diff semantics: use only for change-type indicators, never decoratively. */
+  /* Text colours darkened to clear 4.5:1 on their own tinted backgrounds
+     (the originals #16a34a/#dc2626/#d97706 were 3.0/4.0/2.9). */
+  --diff-insert: #15803d;
+  --diff-insert-bg: #dcfce7;
+  --diff-delete: #b91c1c;
+  --diff-delete-bg: #fee2e2;
+  --diff-update: #b45309;
+  --diff-update-bg: #fef3c7;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --background: #0b0f14;
+    --foreground: #e6edf3;
+    --card: #11161d;
+    --card-foreground: #e6edf3;
+    --border: #232a33;
+    --muted: #171d25;
+    --muted-foreground: #8b98a5;
+
+    --primary: #2dd4c9;
+    --primary-foreground: #05201d;
+    --ring: #2dd4c9;
+
+    --diff-insert: #4ade80;
+    --diff-delete: #f87171;
+    --diff-update: #fbbf24;
+    --diff-insert-bg: #0f2a1a;
+    --diff-delete-bg: #2a1414;
+    --diff-update-bg: #2a2110;
+  }
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --background: #0b0f14;
+  --foreground: #e6edf3;
+  --card: #11161d;
+  --card-foreground: #e6edf3;
+  --border: #232a33;
+  --muted: #171d25;
+  --muted-foreground: #8b98a5;
+
+  --primary: #2dd4c9;
+  --primary-foreground: #05201d;
+  --ring: #2dd4c9;
+
+  --diff-insert: #4ade80;
+  --diff-delete: #f87171;
+  --diff-update: #fbbf24;
+  --diff-insert-bg: #0f2a1a;
+  --diff-delete-bg: #2a1414;
+  --diff-update-bg: #2a2110;
+}
+
+@theme inline {
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-border: var(--border);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-ring: var(--ring);
+  --color-diff-insert: var(--diff-insert);
+  --color-diff-insert-bg: var(--diff-insert-bg);
+  --color-diff-delete: var(--diff-delete);
+  --color-diff-delete-bg: var(--diff-delete-bg);
+  --color-diff-update: var(--diff-update);
+  --color-diff-update-bg: var(--diff-update-bg);
+  --radius-md: var(--radius);
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+}
+
+body {
+  background-color: var(--background);
+  color: var(--foreground);
+  font-family: var(--font-sans);
+}
+
+/* Keyboard users must always see where focus is. Inputs already draw a ring;
+   this covers buttons, links, tabs and anything else focusable. */
+:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: none; /* these keep their own focus ring */
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

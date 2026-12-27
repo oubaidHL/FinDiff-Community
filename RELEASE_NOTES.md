@@ -1,3 +1,25 @@
+# FinDiff v1.2.1
+
+> **Docker image:** `oubaidhl/findiff:1.2.1` (also `:latest`), linux/amd64 and linux/arm64. The same version is also at `ghcr.io/networkini/findiff:1.2.1`.
+
+**FinDiff is now open source, under the AGPL-3.0.** The source code is at https://github.com/NETWORKINI/FinDiff. The older tags in that repository hold documentation only.
+
+- The About page shows the licence and links to the source code of the version you run.
+- The image contains the licence texts, in `/usr/share/licenses/findiff`.
+- The browser tab shows the FinDiff logo.
+- Code contributions are welcome, see `CONTRIBUTING.md`.
+
+Nothing changes in how FinDiff works or in its saved data. Coming from 1.2.0, there is nothing to prepare:
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+**Coming from 1.1.1 or older**, read "Before you update" below first.
+
+---
+
 # FinDiff v1.2.0
 
 **Docker image:** `oubaidhl/findiff:1.2.0` (also `:latest`), linux/amd64 and linux/arm64.
