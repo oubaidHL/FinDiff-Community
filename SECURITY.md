@@ -13,7 +13,7 @@ possible. Please wait with publishing until a fixed version is out.
 ## Supported versions
 
 Only the newest release gets security fixes. The running version is on the About page, and
-[Updating FinDiff](README.md#updating-findiff) explains how to update.
+[Updating FinDiff](docs/DEPLOYMENT.md#updating-findiff) explains how to update.
 
 ## Running FinDiff safely
 

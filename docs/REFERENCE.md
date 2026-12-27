@@ -1,7 +1,7 @@
 # FinDiff reference
 
 How each part of FinDiff works, for administrators and developers. To install FinDiff, start with the
-[README](../README.md). To work on the code, see [DEVELOPMENT.md](DEVELOPMENT.md).
+[README](../README.md) and [DEPLOYMENT.md](DEPLOYMENT.md). To work on the code, see [DEVELOPMENT.md](DEVELOPMENT.md).
 
 - [Operations: health probes and metrics](#operations-health-probes-and-metrics)
 - [Roles and permissions](#roles-and-permissions)
