@@ -9,3 +9,7 @@ const ref = (version?: string) => (version && /^\d+\.\d+\.\d+$/.test(version) ? 
 
 export const sourceUrl = (version?: string) => `${PROJECT_URL}/tree/${ref(version)}`
 export const sourceFile = (file: string, version?: string) => `${PROJECT_URL}/blob/${ref(version)}/${file}`
+
+// The release notes of the running version; the list of all releases for any other build.
+export const releaseUrl = (version?: string) =>
+  ref(version) === 'main' ? `${PROJECT_URL}/releases` : `${PROJECT_URL}/releases/tag/${ref(version)}`
