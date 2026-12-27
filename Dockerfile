@@ -24,7 +24,7 @@ COPY --from=frontend-build /app/frontend/dist ./internal/webui/dist
 RUN CGO_ENABLED=0 go build -ldflags "-X github.com/networkini/findiff/backend/internal/version.Version=$(cat /VERSION)" -o /findiff ./cmd/findiff
 
 # --- runtime ---
-FROM alpine:3.24
+FROM alpine:3.25
 ARG FINDIFF_VERSION
 LABEL org.opencontainers.image.title="FinDiff" \
       org.opencontainers.image.description="Self-hosted, read-only observability for the database tables that quietly run your financial products." \
