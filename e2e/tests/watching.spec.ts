@@ -83,7 +83,8 @@ test('keeps the scan settings of a table', async ({ page }) => {
 
 test('shows the history of one row, where a row can be recognised', async ({ page }) => {
   await scanNow(page)
-  await expect(page.getByText(/first snapshot/).first()).toBeVisible()
+  // The brackets matter: the empty page also says "first snapshot", before the scan is done.
+  await expect(page.getByText(/\(first snapshot\)/)).toHaveCount(3)
   sqlite(source, "update rates set rate = 3, updated_at = '2026-01-02 10:00:00'; insert into log values ('later');")
   await page.getByRole('button', { name: 'Snapshot now' }).click()
   await expect(events(page, 'UPDATE')).toHaveCount(1)
