@@ -5,7 +5,7 @@
 Please report it privately, not in a public issue or discussion:
 
 - on GitHub: **Security → Report a vulnerability** in this repository, or
-- by e-mail: contact@findiff.fr
+- by e-mail: oubaid.hlaimi@networkini.fr
 
 Say which version you use and how to repeat the problem, with invented data. You get an answer as soon as
 possible. Please wait with publishing until a fixed version is out.
