@@ -12,6 +12,7 @@ export interface VersionStatus {
   url?: string
   checked_at: string | null
   error?: string
+  build?: { go: string; platform: string; commit?: string }
 }
 
 export const versionApi = {

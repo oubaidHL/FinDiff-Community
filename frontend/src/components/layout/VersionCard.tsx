@@ -3,11 +3,16 @@
 import { useEffect, useState } from 'react'
 import { useLocation } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { CheckCircle2, RefreshCw, Sparkles, WifiOff } from 'lucide-react'
+import { CheckCircle2, ClipboardCopy, RefreshCw, ScrollText, Sparkles, WifiOff } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { useVersion } from '@/hooks/useVersion'
+import { copyText } from '@/lib/clipboard'
+import { debugInfo } from '@/lib/debugInfo'
+import { releaseUrl } from '@/lib/project'
 import { hasRole } from '@/lib/roles'
 import { cn } from '@/lib/utils'
+
+const pill = 'inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted'
 
 // What is running, whether a newer release exists, and how to move to it.
 export default function VersionCard() {
@@ -15,6 +20,7 @@ export default function VersionCard() {
   const { user } = useAuth()
   const { status, checkNow } = useVersion()
   const [checking, setChecking] = useState(false)
+  const [copied, setCopied] = useState<boolean | null>(null)
   const { hash } = useLocation()
 
   useEffect(() => {
@@ -42,6 +48,11 @@ export default function VersionCard() {
             {t('update.heading')}
           </h2>
           <p className="text-2xl font-semibold tabular-nums text-foreground">{dev ? t('update.devBuild') : `v${status.current}`}</p>
+          {status.build && (
+            <p className="mt-0.5 text-xs text-muted-foreground">
+              {[status.build.commit, status.build.platform, status.build.go].filter(Boolean).join(' · ')}
+            </p>
+          )}
         </div>
         {hasRole(user, 'admin') && status.enabled && (
           <button onClick={check} disabled={checking} className="inline-flex items-center gap-1.5 rounded-md border border-border px-3 py-1.5 text-sm font-medium hover:bg-muted disabled:opacity-60">
@@ -91,6 +102,18 @@ export default function VersionCard() {
         </p>
       )}
       <p className="mt-1 text-xs text-muted-foreground">{t('update.privacy')}</p>
+
+      <div className="mt-4 flex flex-wrap gap-2 border-t border-border pt-4">
+        <a href={releaseUrl(status.current)} target="_blank" rel="noopener noreferrer" className={pill}>
+          <ScrollText size={14} aria-hidden="true" /> {t('about.releaseNotesLabel')}
+        </a>
+        <button onClick={() => copyText(debugInfo(status, i18n.language)).then(setCopied)} className={pill}>
+          <ClipboardCopy size={14} aria-hidden="true" /> {t('about.copyDebugLabel')}
+        </button>
+      </div>
+      <p role="status" className="mt-2 text-xs text-muted-foreground">
+        {copied === null ? t('about.copyDebugHelp') : copied ? t('about.copyDebugDone') : t('about.copyDebugFailed')}
+      </p>
     </section>
   )
 }

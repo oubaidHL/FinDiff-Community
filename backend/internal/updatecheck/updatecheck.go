@@ -18,6 +18,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/networkini/findiff/backend/internal/version"
 )
 
 const (
@@ -36,15 +38,16 @@ type Manifest struct {
 
 // Status is what the app shows.
 type Status struct {
-	Enabled         bool       `json:"enabled"`
-	Current         string     `json:"current"`
-	Latest          string     `json:"latest"`
-	UpdateAvailable bool       `json:"update_available"`
-	Released        string     `json:"released,omitempty"`
-	Notes           string     `json:"notes,omitempty"`
-	URL             string     `json:"url,omitempty"`
-	CheckedAt       *time.Time `json:"checked_at"`
-	Error           string     `json:"error,omitempty"`
+	Enabled         bool          `json:"enabled"`
+	Current         string        `json:"current"`
+	Latest          string        `json:"latest"`
+	UpdateAvailable bool          `json:"update_available"`
+	Released        string        `json:"released,omitempty"`
+	Notes           string        `json:"notes,omitempty"`
+	URL             string        `json:"url,omitempty"`
+	CheckedAt       *time.Time    `json:"checked_at"`
+	Error           string        `json:"error,omitempty"`
+	Build           version.Build `json:"build"`
 }
 
 type Checker struct {
@@ -64,7 +67,7 @@ func New(current, url string, enabled bool) *Checker {
 	return &Checker{
 		current: current, url: url, enabled: enabled,
 		client: &http.Client{Timeout: 10 * time.Second},
-		last:   Status{Enabled: enabled, Current: current, Latest: current},
+		last:   Status{Enabled: enabled, Current: current, Latest: current, Build: version.BuildInfo()},
 	}
 }
 

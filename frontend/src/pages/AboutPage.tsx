@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 import { useTranslation } from 'react-i18next'
-import { Bug, Code2, Coffee, Contact, Globe, MessagesSquare, Scale } from 'lucide-react'
+import { Bug, Code2, Coffee, Contact, GitPullRequest, Globe, MessagesSquare, Scale, Star } from 'lucide-react'
 import PageHeader from '@/components/layout/PageHeader'
 import VersionCard from '@/components/layout/VersionCard'
 import { useVersion } from '@/hooks/useVersion'
@@ -19,6 +19,17 @@ export default function AboutPage() {
       <div className="mx-auto max-w-2xl px-4 md:px-8 py-8">
         <VersionCard />
 
+        <section className="mb-8 rounded-md border border-border bg-card p-5">
+          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('about.communityHeading')}</h2>
+          <p className="mb-4 text-sm text-muted-foreground">{t('about.communityDescription')}</p>
+          <div className="flex flex-wrap gap-2">
+            <LinkPill href={PROJECT_URL} icon={Star} label={t('about.starLabel')} accent />
+            <LinkPill href={`${PROJECT_URL}/blob/main/CONTRIBUTING.md`} icon={GitPullRequest} label={t('about.contributeLabel')} />
+            <LinkPill href={`${PROJECT_URL}/discussions`} icon={MessagesSquare} label={t('about.communityLabel')} />
+            <LinkPill href={`${PROJECT_URL}/discussions/categories/report-a-bug`} icon={Bug} label={t('about.reportBugLabel')} />
+          </div>
+        </section>
+
         <section className="mb-8">
           <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">{t('about.storyHeading')}</h2>
           <div className="space-y-4">
@@ -27,15 +38,6 @@ export default function AboutPage() {
                 {p}
               </p>
             ))}
-          </div>
-        </section>
-
-        <section className="mb-8 rounded-md border border-border bg-card p-5">
-          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('about.communityHeading')}</h2>
-          <p className="mb-4 text-sm text-muted-foreground">{t('about.communityDescription')}</p>
-          <div className="flex flex-wrap gap-2">
-            <LinkPill href={`${PROJECT_URL}/discussions`} icon={MessagesSquare} label={t('about.communityLabel')} />
-            <LinkPill href={`${PROJECT_URL}/discussions/categories/report-a-bug`} icon={Bug} label={t('about.reportBugLabel')} />
           </div>
         </section>
 
