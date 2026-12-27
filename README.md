@@ -8,22 +8,22 @@ read, automatically detects and timestamps every change to configuration
 data, and lets you (or an AI Copilot) ask "what changed, and when" without
 ever touching production with a write.
 
-This repository is the **public, community-facing home of FinDiff**: product
-documentation, feature overview, and deployment instructions. It does not
-contain FinDiff's source code — FinDiff ships as a single, official Docker
-image ([`oubaidhl/findiff`](https://hub.docker.com/r/oubaidhl/findiff)) that
-you run against your own infrastructure and your own data.
+FinDiff is **free software under the AGPL-3.0**, and this repository holds its
+source code. Most people run the official Docker image
+([`oubaidhl/findiff`](https://hub.docker.com/r/oubaidhl/findiff)) on their own
+infrastructure, with their own data.
 
 - Website: https://findiff.fr
-- Latest release: **v1.2.0**. It closes security holes: everybody should update (see [What's new](#whats-new-in-v120), the [release notes](RELEASE_NOTES.md) and [Updating FinDiff](#updating-findiff))
-- Docker Hub: https://hub.docker.com/r/oubaidhl/findiff
+- Latest release: **v1.2.1**. Coming from 1.1.1 or older? 1.2.0 closed security holes: everybody should update (see [What's new](#whats-new-in-v121), the [release notes](RELEASE_NOTES.md) and [Updating FinDiff](#updating-findiff))
+- Docker Hub: https://hub.docker.com/r/oubaidhl/findiff (the main place; the same version is also at `ghcr.io/networkini/findiff`)
+- More documentation: [reference](docs/REFERENCE.md) · [read-only guarantees](docs/READONLY.md) · [development](docs/DEVELOPMENT.md) · [contributing](CONTRIBUTING.md) · [security](SECURITY.md)
 - Author: [Oubaid HL](https://github.com/oubaidHL) — [LinkedIn](https://www.linkedin.com/in/oubaidhlaimi)
 
 ---
 
 ## Table of contents
 
-0. [What's new in v1.2.0](#whats-new-in-v120)
+0. [What's new in v1.2.1](#whats-new-in-v121)
 1. [About FinDiff](#about-findiff)
 2. [The story behind it](#the-story-behind-it)
 3. [Core guarantee: read-only, always](#core-guarantee-read-only-always)
@@ -31,17 +31,27 @@ you run against your own infrastructure and your own data.
 5. [Supported database engines](#supported-database-engines)
 6. [Quick start](#quick-start)
 7. [Preparing a production deployment](#preparing-a-production-deployment)
-8. [Trying it in a dev/throwaway environment](#trying-it-in-a-devthrowaway-environment)
+8. [Trying it in a dev/throwaway environment](#trying-it-in-a-devthrowaway-environment) and [building from source](#building-from-source)
 9. [Configuration reference](#configuration-reference)
 10. [Scaling to very large tables](#scaling-to-very-large-tables)
 11. [Backups and data safety](#backups-and-data-safety)
 12. [Updating FinDiff](#updating-findiff)
 13. [FAQ](#faq)
 14. [Support](#support)
+15. [Contributing](#contributing)
+16. [Licence](#licence)
 
 ---
 
-## What's new in v1.2.0
+## What's new in v1.2.1
+
+- **FinDiff is open source.** The source code is in this repository, under the [AGPL-3.0](#licence).
+- The About page shows the licence and links to the source code of the version you run.
+- The browser tab shows the FinDiff logo.
+
+Nothing changes in how FinDiff works or in its saved data.
+
+### Earlier: v1.2.0
 
 **This release closes security holes. Everybody should update.** Read ["Before you update"](RELEASE_NOTES.md#before-you-update) first: make a backup, and know that the first scan reads every watched table completely.
 
@@ -391,9 +401,7 @@ never committed to version control.
 
 ## Trying it in a dev/throwaway environment
 
-Since FinDiff's source isn't published, "development" for most users means
-trying the app itself against a disposable database — not building it from
-source. The fastest way:
+The fastest way to try FinDiff is against a disposable database:
 
 ```bash
 # 1. Start a throwaway Postgres database for testing, in a network of its own
@@ -429,6 +437,20 @@ docker rm -f findiff-dev findiff-demo-db
 docker volume rm findiff_dev_data
 docker network rm findiff-demo
 ```
+
+### Building from source
+
+You need Docker only:
+
+```bash
+git clone https://github.com/NETWORKINI/FinDiff.git
+cd FinDiff
+export FINDIFF_MASTER_KEY=$(openssl rand -base64 32)   # keep it: it encrypts stored credentials and dumps
+export FINDIFF_ADMIN_PASSWORD='choose-a-strong-one'
+docker compose up -d --build        # then open http://localhost:8080 and sign in as admin
+```
+
+To work on the code, run the tests or use the demo data, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## Configuration reference
 
@@ -513,14 +535,14 @@ docker compose up -d
 ```
 
 Your data, keys and dumps live in the mounted volume and are kept, and database migrations
-run automatically at start. **Before you update to 1.2.0**, read
+run automatically at start. **Before you update from 1.1.1 or older**, read
 ["Before you update"](RELEASE_NOTES.md#before-you-update): download a backup from **Settings →
 Backup** and keep the same `FINDIFF_MASTER_KEY`; without a backup there is no way back to 1.1.1.
 Your own port setting is kept. To pin a release instead of following `latest`, use
-the tag, for example `oubaidhl/findiff:1.2.0`. If an update exits with `attempt to write a readonly database`, you are on 1.1.0 with a data
+the tag, for example `oubaidhl/findiff:1.2.1`. If an update exits with `attempt to write a readonly database`, you are on 1.1.0 with a data
 volume made by an older image: pull **1.1.1 or newer**, which repairs the volume's ownership automatically
 at start (the server itself still runs as an unprivileged user). Releases are listed under
-[Releases](https://github.com/oubaidHL/FinDiff-Community/releases).
+[Releases](https://github.com/NETWORKINI/FinDiff/releases).
 
 ## FAQ
 
@@ -535,10 +557,13 @@ OpenAI-compatible local server — no data has to leave your network unless
 you choose a cloud provider instead.
 
 **Is the source code available?**
-FinDiff's source is not publicly published. It's distributed as an
-official, versioned Docker image so you always run tested, supported
-builds. This repository exists to document the product for the community —
-feature requests and bug reports are welcome via GitHub Issues here.
+Yes, in this repository, from version 1.2.1 on, under the [AGPL-3.0](#licence). Tags
+up to `v1.2.0` hold documentation only.
+
+**May I use FinDiff in my company?**
+Yes, free of charge. Running it unchanged, also for your whole company, asks nothing of
+you. If you change it and let other people use it over a network, you must offer them the
+source code of your version.
 
 **Can more than one person use the same FinDiff instance?**
 Yes. Administrators create accounts under Settings → Users, each with a role
@@ -552,11 +577,32 @@ this value up separately from the data directory.
 
 ## Support
 
-This repository is the public hub for FinDiff. Use Discussions for questions, feature ideas, and bug reports:
+Use Discussions for questions, feature ideas, and bug reports:
 
-- 💬 [Join the Discussions](https://github.com/oubaidHL/FinDiff-Community/discussions)
-- 🐞 [Report a bug](https://github.com/oubaidHL/FinDiff-Community/discussions/categories/report-a-bug)
-- 💡 [Share an idea](https://github.com/oubaidHL/FinDiff-Community/discussions/categories/ideas)
-- ❓ [Ask a question](https://github.com/oubaidHL/FinDiff-Community/discussions/categories/q-a)
+- 💬 [Join the Discussions](https://github.com/NETWORKINI/FinDiff/discussions)
+- 🐞 [Report a bug](https://github.com/NETWORKINI/FinDiff/discussions/categories/report-a-bug)
+- 💡 [Share an idea](https://github.com/NETWORKINI/FinDiff/discussions/categories/ideas)
+- 🔒 Found a security hole? Please report it privately: [SECURITY.md](SECURITY.md)
+- ❓ [Ask a question](https://github.com/NETWORKINI/FinDiff/discussions/categories/q-a)
 
 Docker image: https://hub.docker.com/r/oubaidhl/findiff · Website: https://findiff.fr
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) first: code
+contributions need your agreement to a short [contributor agreement](CLA.md).
+
+## Licence
+
+Copyright (C) 2026 Oubaid Hlaimi
+
+FinDiff is free software: you can redistribute it and/or modify it under the terms of the GNU Affero
+General Public License, version 3 only (AGPL-3.0-only), as published by the Free Software Foundation.
+FinDiff is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the
+implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. The full text is in
+[LICENSE](LICENSE).
+
+If you change FinDiff and let people use it over a network, you must offer them the source code of your
+version. The address shown on the About page is in `frontend/src/lib/project.ts`.
+
+Third-party parts keep their own licences, see [THIRD_PARTY_LICENSES](THIRD_PARTY_LICENSES).

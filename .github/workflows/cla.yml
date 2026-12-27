@@ -1,0 +1,29 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+
+name: CLA
+
+# Stays red until the box "I agree to the CLA in CLA.md" is ticked in the pull request.
+# pull_request_target runs this file from the main branch, so a pull request cannot change the check.
+# It only reads the text of the pull request: it never checks out or runs code from it, and has no rights.
+on:
+  pull_request_target:
+    types: [opened, edited, reopened, synchronize]
+
+permissions: {}
+
+jobs:
+  agreement:
+    # Not needed for the owner's own pull requests and for bots such as Dependabot.
+    if: github.event.pull_request.user.login != 'oubaidHL' && github.event.pull_request.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look for the ticked box
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if grep -qiE '^[[:space:]]*[-*] \[x\] I agree to the CLA in CLA\.md' <<< "$BODY"; then
+            echo "The contributor agreement is accepted."
+          else
+            echo "::error::Please read CLA.md and tick the box 'I agree to the CLA in CLA.md' in the description of the pull request."
+            exit 1
+          fi

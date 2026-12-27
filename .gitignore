@@ -1,0 +1,27 @@
+# Go
+/bin/
+/backend/internal/webui/dist/*
+!/backend/internal/webui/dist/index.html
+
+# Node / frontend
+/frontend/node_modules/
+/frontend/dist/
+
+# Local app data
+/data/
+/.run/
+*.db
+*.db-wal
+*.db-shm
+
+# Env
+.env
+
+# OS
+.DS_Store
+
+# e2e
+/e2e/node_modules/
+/e2e/.run/
+/e2e/test-results/
+/e2e/playwright-report/

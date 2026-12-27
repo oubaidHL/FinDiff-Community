@@ -1,0 +1,3 @@
+# The published test key of Azurite, the Azure storage emulator. It opens no real account:
+# https://learn.microsoft.com/azure/storage/common/storage-use-azurite
+backend/internal/remote/azure_integration_test.go:generic-api-key:19

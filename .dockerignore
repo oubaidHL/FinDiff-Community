@@ -1,0 +1,14 @@
+# Never copied into a build: secrets, local data, and folders the build makes itself.
+.git
+.env
+**/.env
+**/*.db
+**/*.db-wal
+**/*.db-shm
+data
+.run
+**/node_modules
+frontend/dist
+backend/internal/webui/dist/assets
+e2e
+docs
