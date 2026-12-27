@@ -42,18 +42,6 @@ export default function AboutPage() {
         </section>
 
         <section className="mb-8 rounded-md border border-border bg-card p-5">
-          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('about.licenseHeading')}</h2>
-          <p className="text-sm font-medium text-foreground">{t('about.copyright')}</p>
-          <p className="mt-1 text-sm text-muted-foreground">{t('about.licenseText')}</p>
-          <p className="mb-4 mt-1 text-sm text-muted-foreground">{t('about.noWarranty')}</p>
-          <div className="flex flex-wrap gap-2">
-            <LinkPill href={sourceUrl(status?.current)} icon={Code2} label={t('about.sourceLabel')} />
-            <LinkPill href={sourceFile('LICENSE', status?.current)} icon={Scale} label={t('about.licenseLabel')} />
-            <LinkPill href={sourceFile('THIRD_PARTY_LICENSES', status?.current)} icon={Scale} label={t('about.thirdPartyLabel')} />
-          </div>
-        </section>
-
-        <section className="rounded-md border border-border bg-card p-5">
           <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('about.developerHeading')}</h2>
           <p className="text-base font-semibold text-foreground">{t('about.developerName')}</p>
           <p className="mb-4 text-sm text-muted-foreground">{t('about.developerTitle')}</p>
@@ -68,6 +56,18 @@ export default function AboutPage() {
               label={t('about.donateLabel')}
               accent
             />
+          </div>
+        </section>
+
+        <section className="rounded-md border border-border bg-card p-5">
+          <h2 className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground">{t('about.licenseHeading')}</h2>
+          <p className="text-sm font-medium text-foreground">{t('about.copyright')}</p>
+          <p className="mt-1 text-sm text-muted-foreground">{t('about.licenseText')}</p>
+          <p className="mb-4 mt-1 text-sm text-muted-foreground">{t('about.noWarranty')}</p>
+          <div className="flex flex-wrap gap-2">
+            <LinkPill href={sourceUrl(status?.current)} icon={Code2} label={t('about.sourceLabel')} />
+            <LinkPill href={sourceFile('LICENSE', status?.current)} icon={Scale} label={t('about.licenseLabel')} />
+            <LinkPill href={sourceFile('THIRD_PARTY_LICENSES', status?.current)} icon={Scale} label={t('about.thirdPartyLabel')} />
           </div>
         </section>
       </div>
