@@ -3,10 +3,11 @@
 name: CLA
 
 # Stays red until the box "I agree to the CLA in CLA.md" is ticked in the pull request.
-# pull_request_target runs this file from the main branch, so a pull request cannot change the check.
 # It only reads the text of the pull request: it never checks out or runs code from it, and has no rights.
+# GitHub blocks pull_request_target on public repositories, so this file comes from the pull request itself:
+# before you approve the run or merge, look whether the pull request changes this file.
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, edited, reopened, synchronize]
 
 permissions: {}
