@@ -1,3 +1,39 @@
+# FinDiff v1.2.2
+
+> **Docker image:** `oubaidhl/findiff:1.2.2` (also `:latest`), linux/amd64 and linux/arm64. The same version is also at `ghcr.io/networkini/findiff:1.2.2`.
+
+**This is a security update. Administrators should update.**
+
+## Update
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+Your data is kept. Coming from 1.2.0 or 1.2.1, read the two points below; most installations have nothing to prepare. **Coming from 1.1.1 or older**, read "Before you update" further down first.
+
+- **Open share requests:** a request whose recipient is not one plain email address can no longer be approved. Reject it and ask for a new one.
+- **Folder destinations for dumps:** if a destination uses `..` in "Folder inside" to reach another folder, copies to it fail after the update. Edit the destination and enter the real folder as its path.
+
+## Security
+
+- A share request accepts only one plain email address as its recipient, such as `name@example.com`. This is checked when the request is made and again when it is approved.
+- A folder destination refuses a "Folder inside" that leads out of the chosen folder with `..`.
+- Files attached to the AI Copilot are stored under a number. Their name is no longer part of the path on disk.
+- The library that handles web addresses (chi) is updated to 5.4.0.
+
+## Fixed
+
+- An alert mail is also sent when the label or the name of a table contains a line break.
+- A file with a very long name can be attached to the AI Copilot.
+
+## New
+
+- The About page shows build details, has a button that copies them for a bug report, and links to the release notes.
+
+---
+
 # FinDiff v1.2.1
 
 > **Docker image:** `oubaidhl/findiff:1.2.1` (also `:latest`), linux/amd64 and linux/arm64. The same version is also at `ghcr.io/networkini/findiff:1.2.1`.

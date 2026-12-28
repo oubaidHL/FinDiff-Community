@@ -270,10 +270,14 @@ database on purpose; the monitoring connection is never used to write. Without
 it, import is disabled for that database. A dry run changes nothing, and
 replacing data needs you to type the database name.
 
-## What's new in v1.2.1
+## What's new in v1.2.2
 
-- **FinDiff is open source.** The source code is in this repository, under the [AGPL-3.0](#licence).
-- The About page shows the licence and links to the source code of the version you run.
+- **This is a security update. Administrators should update.**
+- A share request accepts only one plain email address as its recipient.
+- A folder destination for dumps refuses a "Folder inside" that leads out of the chosen folder with `..`.
+- Alert mails are also sent when a table label contains a line break, and Copilot files may have long names.
+
+Since 1.2.1, FinDiff is open source: the code is in this repository, under the [AGPL-3.0](#licence).
 
 Coming from 1.1.1 or older? Version 1.2.0 closed security holes, so everybody should update. Read
 ["Before you update"](RELEASE_NOTES.md#before-you-update) first. Everything else is in the

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 
 # The release number for the image label. It must be the same as in the file VERSION; the build checks it.
-ARG FINDIFF_VERSION=1.2.1
+ARG FINDIFF_VERSION=1.2.2
 
 # --- frontend build ---
 FROM node:22-alpine AS frontend-build

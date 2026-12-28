@@ -246,7 +246,7 @@ run automatically at start. **Before you update from 1.1.1 or older**, read
 ["Before you update"](../RELEASE_NOTES.md#before-you-update): download a backup from **Settings →
 Backup** and keep the same `FINDIFF_MASTER_KEY`; without a backup there is no way back to 1.1.1.
 Your own port setting is kept. To pin a release instead of following `latest`, use
-the tag, for example `oubaidhl/findiff:1.2.1`. If an update exits with `attempt to write a readonly database`, you are on 1.1.0 with a data
+the tag, for example `oubaidhl/findiff:1.2.2`. If an update exits with `attempt to write a readonly database`, you are on 1.1.0 with a data
 volume made by an older image: pull **1.1.1 or newer**, which repairs the volume's ownership automatically
 at start (the server itself still runs as an unprivileged user). Releases are listed under
 [Releases](https://github.com/NETWORKINI/FinDiff/releases).
