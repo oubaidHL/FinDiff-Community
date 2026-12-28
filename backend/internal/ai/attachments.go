@@ -61,15 +61,15 @@ func (svc *Service) ChatRetentionDays(ctx context.Context) (int, error) {
 	return days, nil
 }
 
-// SaveAttachment streams r to disk under uploadsDir (named by a fresh id so
-// two uploads with the same filename can never collide) and records it.
+// SaveAttachment streams r to disk under uploadsDir and records it. The file
+// is named by a fresh id only: the name the user gave is kept in the store and
+// never becomes part of a path, so any name is accepted, however long.
 // The caller is responsible for enforcing MaxUploadBytes on r before
 // calling this (e.g. http.MaxBytesReader) — this is where the file actually
 // lands, not where the size policy is decided.
 func (svc *Service) SaveAttachment(ctx context.Context, conversationID, messageID, filename, contentType string, r io.Reader) (store.AIAttachment, error) {
 	id := store.NewID()
-	safeName := sanitizeFilename(filename)
-	path := filepath.Join(svc.uploadsDir, id+"_"+safeName)
+	path := filepath.Join(svc.uploadsDir, id)
 
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
 	if err != nil {
@@ -218,15 +218,4 @@ func looksTextual(filename, contentType string) bool {
 		return true
 	}
 	return false
-}
-
-// sanitizeFilename strips path separators so a crafted filename can't
-// escape uploadsDir (e.g. "../../etc/passwd") — the file is always created
-// directly inside uploadsDir regardless of what the client sends.
-func sanitizeFilename(name string) string {
-	name = filepath.Base(name)
-	if name == "" || name == "." || name == string(filepath.Separator) {
-		return "upload"
-	}
-	return name
 }

@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"path/filepath"
 	"strings"
 	"time"
 )
@@ -126,6 +127,9 @@ func (c Config) Validate() error {
 	case KindFolder:
 		if !path.IsAbs(c.Path) {
 			errs = append(errs, errors.New("the folder must be an absolute path, e.g. /mnt/nas/backups"))
+		}
+		if p := strings.Trim(c.Prefix, "/"); p != "" && !filepath.IsLocal(filepath.FromSlash(p)) {
+			errs = append(errs, errors.New("the folder inside must stay in the chosen folder: leave out \"..\""))
 		}
 	default:
 		return fmt.Errorf("kind must be one of s3, azure, sftp, folder")

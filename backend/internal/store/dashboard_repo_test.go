@@ -84,3 +84,24 @@ func TestDashboardDataOnRealStoredRows(t *testing.T) {
 		t.Fatalf("recent %+v", d.Recent)
 	}
 }
+
+func TestDashboardPeriodIsBounded(t *testing.T) {
+	ctx := context.Background()
+	s, err := Open(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer s.Close()
+	if _, err := s.CreateMonitoredDatabase(ctx, MonitoredDatabase{Name: "alpha", EngineType: "postgres", ConnectionStringEncrypted: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	for days, want := range map[int]int{1: 1, 90: 90, 0: 14, -1: 14, 91: 14, 1 << 40: 14} {
+		d, err := s.DashboardData(ctx, days, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if d.Days != want || len(d.Databases[0].Daily) != want {
+			t.Errorf("%d days asked: %d days, %d entries; want %d", days, d.Days, len(d.Databases[0].Daily), want)
+		}
+	}
+}

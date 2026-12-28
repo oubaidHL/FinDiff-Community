@@ -32,6 +32,8 @@ func TestValidate(t *testing.T) {
 		{Kind: "azure", Account: "a", Container: "c"},
 		{Kind: "sftp", Host: "h", User: "u"},
 		{Kind: "folder", Path: "relative/dir"},
+		{Kind: "folder", Path: "/mnt/nas", Prefix: "../other"},
+		{Kind: "folder", Path: "/mnt/nas", Prefix: "/a/../../other/"},
 		{Kind: "ftp"},
 	}
 	for i, c := range bad {
@@ -45,6 +47,8 @@ func TestValidate(t *testing.T) {
 		{Kind: "azure", Account: "a", AccountKey: "k", Container: "c"},
 		{Kind: "sftp", Host: "nas", User: "u", Password: "p"},
 		{Kind: "folder", Path: "/mnt/nas"},
+		{Kind: "folder", Path: "/mnt/nas", Prefix: "/"},
+		{Kind: "folder", Path: "/mnt/nas", Prefix: "/findiff/v1..2/"},
 	}
 	for i, c := range good {
 		if err := c.Validate(); err != nil {
