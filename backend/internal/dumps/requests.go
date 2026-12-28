@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/mail"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/networkini/findiff/backend/internal/store"
 )
@@ -68,6 +70,18 @@ func validateShareParams(ttlHours, maxDownloads int) error {
 	return nil
 }
 
+// errPlainAddress: the approver decides on the text they see, so it must be exactly the address the
+// link is mailed to, without a display name or a comment that could name somebody else.
+var errPlainAddress = errors.New("the recipient must be one plain email address, such as name@example.com")
+
+func checkPlainAddress(email string) error {
+	a, err := mail.ParseAddress(email)
+	if err != nil || a.Address != email || strings.ContainsFunc(email, func(r rune) bool { return !unicode.IsPrint(r) }) {
+		return errPlainAddress
+	}
+	return nil
+}
+
 func (s *Service) RequestShare(ctx context.Context, in RequestInput) (string, error) {
 	in.Reason = strings.TrimSpace(in.Reason)
 	if in.Reason == "" {
@@ -93,8 +107,13 @@ func (s *Service) RequestShare(ctx context.Context, in RequestInput) (string, er
 		return "", errors.New("only a finished dump with a file can be shared")
 	}
 	email := strings.TrimSpace(in.RecipientEmail)
-	if email != "" && (s.mailer == nil || !s.mailer.HasMail(ctx)) {
-		return "", errors.New("sending to a recipient needs an enabled SMTP channel")
+	if email != "" {
+		if err := checkPlainAddress(email); err != nil {
+			return "", err
+		}
+		if s.mailer == nil || !s.mailer.HasMail(ctx) {
+			return "", errors.New("sending to a recipient needs an enabled SMTP channel")
+		}
 	}
 	return s.store.CreateShareRequest(ctx, store.ShareRequest{JobID: job.ID, RequestedBy: in.RequestedBy, Reason: in.Reason, TTLHours: in.TTLHours, MaxDownloads: in.MaxDownloads, RecipientEmail: email})
 }
@@ -116,6 +135,11 @@ func (s *Service) ApproveRequest(ctx context.Context, id, approver, note, public
 	}
 	if strings.EqualFold(req.RequestedBy, approver) {
 		return nil, ErrOwnRequest
+	}
+	if req.RecipientEmail != "" { // a request from before the check
+		if err := checkPlainAddress(req.RecipientEmail); err != nil {
+			return nil, fmt.Errorf("reject this request and ask for a new one: %w", err)
+		}
 	}
 	ttl, dl := req.TTLHours, req.MaxDownloads
 	if ttlHours > 0 {

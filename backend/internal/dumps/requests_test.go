@@ -263,3 +263,39 @@ func TestShareableHidesEverythingButMetadata(t *testing.T) {
 		t.Fatalf("%+v %v", list, err)
 	}
 }
+
+// What the approver reads must be the address the dump is mailed to.
+func TestARequestNamesItsRealRecipient(t *testing.T) {
+	e := newEnv(t)
+	job := exportedJob(t, e)
+	m := &fakeMailer{has: true}
+	e.svc.SetMailer(m)
+	for _, recipient := range []string{
+		`"auditor@company.example" <other@elsewhere.example>`,
+		`other@elsewhere.example (auditor@company.example)`,
+		`<other@elsewhere.example>`,
+		`"auditor@company.example "@elsewhere.example`,
+		"other\u202e@elsewhere.example",
+		`not an address`,
+	} {
+		if _, err := e.svc.RequestShare(e.ctx, RequestInput{JobID: job.ID, RequestedBy: "ed", Reason: "r", RecipientEmail: recipient}); !errors.Is(err, errPlainAddress) {
+			t.Errorf("request with %q: %v", recipient, err)
+		}
+		// A request that was stored before the check.
+		id, err := e.st.CreateShareRequest(e.ctx, store.ShareRequest{JobID: job.ID, RequestedBy: "ed", Reason: "r", TTLHours: 1, MaxDownloads: 1, RecipientEmail: recipient})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := e.svc.ApproveRequest(e.ctx, id, "admin", "", "", 0, 0); !errors.Is(err, errPlainAddress) {
+			t.Errorf("approval with %q: %v", recipient, err)
+		}
+	}
+	if len(m.sent) != 0 {
+		t.Errorf("mails went out: %+v", m.sent)
+	}
+	for _, recipient := range []string{" reg@x.local ", "rené.o'neil+dump@bücher.example"} {
+		if _, err := e.svc.RequestShare(e.ctx, RequestInput{JobID: job.ID, RequestedBy: "ed", Reason: "r", RecipientEmail: recipient}); err != nil {
+			t.Errorf("%q refused: %v", recipient, err)
+		}
+	}
+}
