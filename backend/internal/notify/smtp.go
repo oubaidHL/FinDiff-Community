@@ -21,7 +21,9 @@ func (d *Dispatcher) sendSMTP(ch ChannelConfig, payloads []Payload) error {
 		return fmt.Errorf("smtp channel %q has no recipients configured", ch.Name)
 	}
 
-	subject := fmt.Sprintf("FinDiff: %s in %s", batchTitle(payloads), payload.Environment)
+	// A label or a table name can hold a line break. It must not end up in a header, and it must not
+	// keep the alert from being sent either.
+	subject := strings.Join(strings.Fields(fmt.Sprintf("FinDiff: %s in %s", batchTitle(payloads), payload.Environment)), " ")
 	return d.smtpDeliver(ch, ch.SMTPTo, subject, formatBatch(payloads))
 }
 

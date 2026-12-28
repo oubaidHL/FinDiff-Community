@@ -35,9 +35,9 @@ func smtpChannel(t *testing.T, serve func(net.Conn)) ChannelConfig {
 	return ChannelConfig{Name: "mail", Type: "smtp", SMTPHost: "127.0.0.1", SMTPPort: l.Addr().(*net.TCPAddr).Port, SMTPFrom: "findiff@example.test", SMTPTo: []string{"ops@example.test"}}
 }
 
-func TestMailSubjectWithAccentsIsEncoded(t *testing.T) {
-	got := make(chan string, 1)
-	ch := smtpChannel(t, func(c net.Conn) {
+// readMail answers like a mail server and passes on the message it is given.
+func readMail(got chan<- string) func(net.Conn) {
+	return func(c net.Conn) {
 		defer c.Close()
 		r := bufio.NewReader(c)
 		c.Write([]byte("220 test\r\n"))
@@ -65,7 +65,12 @@ func TestMailSubjectWithAccentsIsEncoded(t *testing.T) {
 				c.Write([]byte("250 ok\r\n"))
 			}
 		}
-	})
+	}
+}
+
+func TestMailSubjectWithAccentsIsEncoded(t *testing.T) {
+	got := make(chan string, 1)
+	ch := smtpChannel(t, readMail(got))
 	if err := (&Dispatcher{}).smtpDeliver(ch, ch.SMTPTo, "FinDiff: Taux d'intérêt", "Modifié"); err != nil {
 		t.Fatal(err)
 	}
@@ -78,6 +83,19 @@ func TestMailSubjectWithAccentsIsEncoded(t *testing.T) {
 	}
 	if !strings.Contains(head, "Subject: =?utf-8?q?") || !strings.Contains(body, "Modifié") {
 		t.Errorf("message:\n%s", msg)
+	}
+}
+
+func TestALineBreakInALabelDoesNotStopTheMail(t *testing.T) {
+	got := make(chan string, 1)
+	ch := smtpChannel(t, readMail(got))
+	p := Payload{Environment: "PROD", TableLabel: "Rates\r\nBcc: other@elsewhere.example", ChangeType: "UPDATE"}
+	if err := (&Dispatcher{}).sendSMTP(ch, []Payload{p}); err != nil {
+		t.Fatal(err)
+	}
+	head, _, _ := strings.Cut(<-got, "\r\n\r\n")
+	if strings.Contains(head, "\nBcc:") || !strings.Contains(head, "Rates") {
+		t.Errorf("header:\n%s", head)
 	}
 }
 
