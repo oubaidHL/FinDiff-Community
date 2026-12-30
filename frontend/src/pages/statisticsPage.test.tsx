@@ -69,7 +69,7 @@ it('shows the state of a table, its partitions, the runs and the missing grants'
 it('snoozes a problem', async () => {
   const api = open()
   fireEvent.change(await screen.findByRole('combobox', { name: /Snooze Stale statistics/ }), { target: { value: '7' } })
-  await waitFor(() => expect(api.find('POST', '/databases/dwh/statistics/silences').body).toEqual({ kind: 'STATS_STALE', subject: 'DWH.SALES', hours: 168 }))
+  await waitFor(() => expect(api.find('POST', '/databases/dwh/statistics/silences').body).toEqual({ kind: 'STATS_STALE', subject: 'DWH.SALES', key: '', hours: 168 }))
 })
 
 it('gives a viewer nothing to change', async () => {

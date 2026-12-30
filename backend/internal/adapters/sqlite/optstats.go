@@ -6,7 +6,6 @@ import (
 	"context"
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/networkini/findiff/backend/internal/adapters"
 	"github.com/networkini/findiff/backend/internal/adapters/common"
@@ -14,7 +13,7 @@ import (
 
 // ReadStatistics implements adapters.StatisticsReader. SQLite only has the table sqlite_stat1, which
 // ANALYZE fills and which holds no date.
-func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (*adapters.StatisticsReport, error) {
+func (a *Adapter) ReadStatistics(ctx context.Context, _ adapters.StatisticsRequest) (*adapters.StatisticsReport, error) {
 	tables, err := common.SelectMaps(ctx, a.db, `
 		SELECT t.name AS name, t.name = 'sqlite_stat1' AS is_stat,
 		       EXISTS (SELECT 1 FROM sqlite_master i WHERE i.type = 'index' AND i.tbl_name = t.name) AS indexed

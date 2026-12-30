@@ -17,7 +17,7 @@ const smallTable = 500
 
 // ReadStatistics implements adapters.StatisticsReader. SQL Server keeps no list of past runs, only
 // the time of the last one for each statistics object.
-func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (*adapters.StatisticsReport, error) {
+func (a *Adapter) ReadStatistics(ctx context.Context, want adapters.StatisticsRequest) (*adapters.StatisticsReport, error) {
 	settings, err := common.SelectMaps(ctx, a.db, `
 		SELECT compatibility_level, is_auto_update_stats_on, is_auto_create_stats_on, is_auto_update_stats_async_on
 		FROM sys.databases WHERE database_id = DB_ID()`)
@@ -41,10 +41,17 @@ func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (
 
 	// dm_db_stats_properties answers nothing for a table that the login may not read, while
 	// STATS_DATE does.
-	rows, err := common.SelectMaps(ctx, a.db, `
-		SELECT TOP (`+fmt.Sprint(3*common.StatsObjectLimit+1)+`)
+	limit := 3 * common.StatsObjectLimit
+	rows, cut, err := common.Listed(limit, want.Watched, func(names []string) ([]map[string]interface{}, error) {
+		more, args := "", []any(nil)
+		if len(names) > 0 {
+			more, args = common.InNames(`SCHEMA_NAME(o.schema_id) + '.' + o.name`, names, 1, func(i int) string { return fmt.Sprintf("@p%d", i) })
+			more = " AND " + more
+		}
+		return common.SelectMaps(ctx, a.db, `
+		SELECT TOP (`+fmt.Sprint(limit+1)+`)
 		       SCHEMA_NAME(o.schema_id) AS schema_name, o.name AS table_name, r.table_rows, s.name AS stats_name,
-		       s.no_recompute, s.is_incremental, CASE WHEN i.index_id IS NULL THEN 0 ELSE 1 END AS of_index,
+		       s.no_recompute, s.is_incremental, s.auto_created, i.type AS index_type, CASE WHEN i.index_id IS NULL THEN 0 ELSE 1 END AS of_index,
 		       DATEDIFF_BIG(second, COALESCE(p.last_updated, STATS_DATE(s.object_id, s.stats_id)), SYSDATETIME()) AS age,
 		       p.rows AS stats_rows, p.modification_counter,
 		       HAS_PERMS_BY_NAME(QUOTENAME(SCHEMA_NAME(o.schema_id)) + '.' + QUOTENAME(o.name), 'OBJECT', 'SELECT') AS readable
@@ -53,13 +60,15 @@ func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (
 		LEFT JOIN sys.stats s ON s.object_id = o.object_id
 		LEFT JOIN sys.indexes i ON i.object_id = s.object_id AND i.index_id = s.stats_id
 		OUTER APPLY sys.dm_db_stats_properties(s.object_id, s.stats_id) p
-		WHERE o.type = 'U' AND o.is_ms_shipped = 0
-		ORDER BY r.table_rows DESC, o.object_id, s.stats_id`)
+		WHERE o.type = 'U' AND o.is_ms_shipped = 0`+more+`
+		ORDER BY r.table_rows DESC, o.object_id, s.stats_id`, args...)
+	}, func(row map[string]interface{}) string {
+		return common.Text(row["schema_name"]) + "." + common.Text(row["table_name"])
+	})
 	if err != nil {
 		return nil, fmt.Errorf("reading the statistics: %w", err)
 	}
-	if len(rows) > 3*common.StatsObjectLimit {
-		rows = rows[:3*common.StatsObjectLimit]
+	if cut {
 		report.Gaps = append(report.Gaps, adapters.StatisticsGap{Part: "truncated_tables", Partial: true})
 	}
 	objects, unreadable := statsObjects(rows, autoUpdate, level, time.Now())
@@ -105,6 +114,9 @@ func statsObjects(rows []map[string]interface{}, autoUpdate bool, level int64, n
 		if row["stats_name"] == nil {
 			continue // SQL Server makes statistics when a query first needs them
 		}
+		if t := common.Text(row["index_type"]); t == "5" || t == "6" {
+			continue // a columnstore index describes itself: its statistics are empty and are never gathered
+		}
 		o := adapters.StatisticsObject{
 			Table: name, Kind: adapters.StatsColumns, Name: common.Text(row["stats_name"]),
 			LastAnalyzed: common.AgeToTime(now, row["age"]), NumRows: common.Whole(row["stats_rows"]),
@@ -123,11 +135,14 @@ func statsObjects(rows []map[string]interface{}, autoUpdate bool, level int64, n
 		}
 		// The statistics of an index made on an empty table are filled by the first query that needs them.
 		o.Missing = o.LastAnalyzed == nil && size > 0 && (size >= smallTable || o.AutoOff)
-		o.Unchanged = o.Changes != nil && *o.Changes == 0
+		o.Unchanged = o.Changes == nil || *o.Changes == 0
 		if o.Changes != nil && !o.Missing {
 			limit := updateLimit(size, level)
 			o.StaleAfter = &limit
-			o.Stale = *o.Changes > limit
+			// SQL Server made these for one query and renews them when a query needs them again.
+			// Until then they may stay behind for ever without harm.
+			waiting := common.Yes(row["auto_created"]) && !o.AutoOff
+			o.Stale = *o.Changes > limit && !waiting
 		}
 		out = append(out, o)
 

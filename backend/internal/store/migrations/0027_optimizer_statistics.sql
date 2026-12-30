@@ -19,7 +19,9 @@ CREATE TABLE IF NOT EXISTS stats_findings (
     expected TEXT NOT NULL,
     first_seen_at DATETIME NOT NULL,
     alert_after DATETIME NOT NULL,
-    alerted_at DATETIME,
+    alerted_at DATETIME,                      -- newest alert
+    parts_json TEXT NOT NULL DEFAULT '{}',    -- for each part of the table: since when, and whether it was announced
+    hidden_json TEXT NOT NULL DEFAULT '[]',   -- what could not be read when it was last seen
     PRIMARY KEY (database_id, finding_key)
 );
 
@@ -29,6 +31,7 @@ CREATE TABLE IF NOT EXISTS stats_silences (
     database_id TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT '',
     subject TEXT NOT NULL DEFAULT '',
+    finding_key TEXT NOT NULL DEFAULT '',     -- one single problem instead
     until DATETIME NOT NULL,
     created_by TEXT NOT NULL DEFAULT '',
     created_at DATETIME NOT NULL

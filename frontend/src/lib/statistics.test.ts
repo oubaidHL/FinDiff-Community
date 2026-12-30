@@ -25,7 +25,11 @@ it('writes durations', () => {
 
 it('finds the snooze of a problem', () => {
   const f = { kind: 'STATS_STALE', subject: 'A.T' } as StatsFinding
-  const s = (id: string, kind: string, subject: string, until: string) => ({ id, kind, subject, until, created_by: 'x' })
+  const s = (id: string, kind: string, subject: string, until: string) => ({ id, kind, subject, key: '', until, created_by: 'x' })
   expect(snoozeOf(f, [s('1', 'STATS_OLD', 'A.T', '2027'), s('2', '', 'A.X', '2027')])).toBeUndefined()
   expect(snoozeOf(f, [s('1', 'STATS_STALE', 'A.T', '2027-01'), s('2', '', '', '2027-02')])?.id).toBe('2')
+  // One for a problem of the whole database hides no table with the same kind of problem.
+  const one = { ...s('3', 'STATS_AUTO_OFF', '', '2027'), key: 'STATS_AUTO_OFF|autovacuum' }
+  expect(snoozeOf({ kind: 'STATS_AUTO_OFF', subject: 'A.T', key: 'STATS_AUTO_OFF|A.T' } as StatsFinding, [one])).toBeUndefined()
+  expect(snoozeOf({ kind: 'STATS_AUTO_OFF', subject: '', key: one.key } as StatsFinding, [one])?.id).toBe('3')
 })

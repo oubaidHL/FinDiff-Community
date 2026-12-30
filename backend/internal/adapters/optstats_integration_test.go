@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/networkini/findiff/backend/internal/adapters"
+	"github.com/networkini/findiff/backend/internal/adapters/common"
 	"github.com/networkini/findiff/backend/internal/adapters/registry"
 	"github.com/networkini/findiff/backend/internal/rolegen"
 )
@@ -30,14 +31,46 @@ func execAll(t *testing.T, db *sql.DB, statements ...string) {
 
 func readStatistics(t *testing.T, engine, dsn string, jobs ...string) *adapters.StatisticsReport {
 	t.Helper()
+	return readWatched(t, engine, dsn, nil, jobs...)
+}
+
+func readWatched(t *testing.T, engine, dsn string, watched []string, jobs ...string) *adapters.StatisticsReport {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
 	a, err := registry.New(engine, dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer a.Close()
-	r, err := a.(adapters.StatisticsReader).ReadStatistics(context.Background(), time.Now().Add(-24*time.Hour), jobs)
+	r, err := a.(adapters.StatisticsReader).ReadStatistics(ctx, adapters.StatisticsRequest{RunsSince: time.Now().Add(-24 * time.Hour), Jobs: jobs, Watched: watched})
 	if err != nil {
 		t.Fatal(err)
+	}
+	return r
+}
+
+// checkCut reads with room for one table only. The watched one has to be there all the same.
+func checkCut(t *testing.T, engine, dsn, watched string) *adapters.StatisticsReport {
+	t.Helper()
+	objects, runs := common.StatsObjectLimit, common.StatsRunLimit
+	common.StatsObjectLimit, common.StatsRunLimit = 1, 1
+	defer func() { common.StatsObjectLimit, common.StatsRunLimit = objects, runs }()
+	r := readWatched(t, engine, dsn, []string{watched, "no.such_table"})
+	times := map[string]int{}
+	for _, o := range r.Objects {
+		times[o.Table+" "+o.Kind+" "+o.Name]++
+	}
+	if times[watched+" table "] != 1 {
+		t.Errorf("the watched table is there %d times", times[watched+" table "])
+	}
+	for k, n := range times {
+		if n > 1 {
+			t.Errorf("%s is there %d times", k, n)
+		}
+	}
+	if !slices.ContainsFunc(r.Gaps, func(g adapters.StatisticsGap) bool { return g.Part == "truncated_tables" }) {
+		t.Errorf("nothing says that the list was cut: %+v", r.Gaps)
 	}
 	return r
 }
@@ -91,6 +124,14 @@ func TestOracleStatistics(t *testing.T) {
 		`CREATE TABLE statlab.never_done AS SELECT level id FROM dual CONNECT BY level <= 10`,
 		`CREATE TABLE statlab.locked_one AS SELECT level id FROM dual CONNECT BY level <= 10`,
 		`CREATE TABLE statlab.fresh AS SELECT level id FROM dual CONNECT BY level <= 10`,
+		`CREATE TABLE statlab.quiet(id NUMBER PRIMARY KEY)`, `INSERT INTO statlab.quiet SELECT level FROM dual CONNECT BY level <= 10`,
+		`BEGIN dbms_stats.gather_table_stats('STATLAB', 'QUIET'); END;`,
+		// Nobody gathered here: H1 has a row, H2 never had one.
+		`CREATE TABLE statlab.halves(id NUMBER) SEGMENT CREATION DEFERRED PARTITION BY RANGE(id) SUBPARTITION BY HASH(id) SUBPARTITIONS 2
+		   (PARTITION h1 VALUES LESS THAN (10), PARTITION h2 VALUES LESS THAN (20))`,
+		`INSERT INTO statlab.halves SELECT level FROM dual CONNECT BY level <= 9`,
+		`CREATE TABLE statlab.ranges(id NUMBER) SEGMENT CREATION DEFERRED PARTITION BY RANGE(id) (PARTITION r1 VALUES LESS THAN (10), PARTITION r2 VALUES LESS THAN (20))`,
+		`INSERT INTO statlab.ranges VALUES (1)`,
 		`CREATE GLOBAL TEMPORARY TABLE statlab.scratch(id NUMBER)`,
 		`BEGIN dbms_stats.delete_table_stats('STATLAB', 'NEVER_DONE'); dbms_stats.lock_table_stats('STATLAB', 'LOCKED_ONE');
 		   dbms_stats.set_table_prefs('STATLAB', 'SALES', 'INCREMENTAL', 'TRUE');
@@ -133,6 +174,23 @@ func TestOracleStatistics(t *testing.T) {
 		if o := statsOf(t, r, "STATLAB.NEVER_DONE", adapters.StatsTable, ""); !o.Missing || o.LastAnalyzed != nil {
 			t.Errorf("never_done: %+v", o)
 		}
+		for name, missing := range map[string]bool{"R1": true, "R2": false} {
+			if o := statsOf(t, r, "STATLAB.RANGES", adapters.StatsPartition, name); o.Missing != missing {
+				t.Errorf("%s: %+v", name, o)
+			}
+		}
+		used := 0
+		for _, o := range r.Objects {
+			if o.Table == "STATLAB.HALVES" && o.Name != "" && o.Missing {
+				used++
+				if !strings.HasPrefix(o.Name, "H1") {
+					t.Errorf("never used: %+v", o)
+				}
+			}
+		}
+		if used == 0 {
+			t.Error("no subpartition of HALVES is missing")
+		}
 		if o := statsOf(t, r, "STATLAB.LOCKED_ONE", adapters.StatsTable, ""); o.Locked != "ALL" {
 			t.Errorf("locked_one: %+v", o)
 		}
@@ -141,6 +199,9 @@ func TestOracleStatistics(t *testing.T) {
 		}
 		indexes := 0
 		for _, o := range r.Objects {
+			if o.Kind == adapters.StatsIndex && o.Table == "STATLAB.QUIET" && !o.Unchanged {
+				t.Errorf("the index of a table without changes: %+v", o)
+			}
 			if o.Kind == adapters.StatsIndex && o.Table == "STATLAB.SALES" {
 				indexes++
 			}
@@ -201,6 +262,27 @@ func TestOracleStatistics(t *testing.T) {
 		}
 	})
 
+	t.Run("more than fits", func(t *testing.T) {
+		// FRESH has no problem and few rows, so it stands behind the others.
+		r := checkCut(t, "oracle", "oracle://stats_probe:Probe!2026"+oracleAddress, "STATLAB.FRESH")
+		// The newest calls were made by hand. The runs of the jobs are found all the same.
+		if !slices.ContainsFunc(r.Runs, func(run adapters.StatisticsRun) bool { return run.Source == adapters.RunFromGather && run.Job != "" }) {
+			t.Errorf("no call made by a job in %+v", r.Runs)
+		}
+		if r.RunsKnown {
+			t.Error("two lists were cut: nobody can say that a run did not take place")
+		}
+		r = checkCut(t, "oracle", "oracle://stats_probe:Probe!2026"+oracleAddress, "STATLAB.SALES")
+		if o := statsOf(t, r, "STATLAB.SALES", adapters.StatsPartition, "P2025"); o.Changes == nil || !o.Stale {
+			t.Errorf("partition: %+v", o)
+		}
+		for _, o := range r.Objects {
+			if o.Table == "STATLAB.SALES" && o.Kind == adapters.StatsIndex && o.Unchanged {
+				t.Errorf("the index of a changed table: %+v", o)
+			}
+		}
+	})
+
 	t.Run("with the catalogue role", func(t *testing.T) {
 		execAll(t, admin, `DROP USER stats_probe CASCADE`, `CREATE USER stats_probe IDENTIFIED BY "Probe!2026"`, `GRANT CREATE SESSION, SELECT_CATALOG_ROLE TO stats_probe`)
 		r := readStatistics(t, "oracle", "oracle://stats_probe:Probe!2026"+oracleAddress)
@@ -213,7 +295,7 @@ func TestOracleStatistics(t *testing.T) {
 
 	t.Run("with SELECT on the tables only", func(t *testing.T) {
 		execAll(t, admin, `CREATE USER stats_small IDENTIFIED BY "Probe!2026"`, `GRANT CREATE SESSION TO stats_small`)
-		for _, table := range []string{"SALES", "NEVER_DONE", "LOCKED_ONE", "FRESH"} {
+		for _, table := range []string{"SALES", "NEVER_DONE", "LOCKED_ONE", "FRESH", "QUIET", "HALVES", "RANGES"} {
 			execAll(t, admin, `GRANT SELECT ON statlab.`+table+` TO stats_small`)
 		}
 		r := readStatistics(t, "oracle", "oracle://stats_small:Probe!2026"+oracleAddress)
@@ -264,15 +346,31 @@ func TestPostgresStatistics(t *testing.T) {
 		`INSERT INTO statlab.stale SELECT g, 'a' FROM generate_series(1, 5000) g`, flush, `ANALYZE statlab.stale`,
 		`UPDATE statlab.stale SET v = 'b' WHERE id <= 3000`,
 		`CREATE TABLE statlab.never_done(id int) WITH (autovacuum_enabled = false)`, `INSERT INTO statlab.never_done SELECT generate_series(1, 100)`,
+		`CREATE TABLE statlab.small(id int)`, `INSERT INTO statlab.small SELECT generate_series(1, 10)`,
 		`CREATE TABLE statlab.empty(id int)`,
 		`CREATE TABLE statlab.fresh(id int)`, `INSERT INTO statlab.fresh SELECT generate_series(1, 100)`, flush, `ANALYZE statlab.fresh`,
 		`CREATE TABLE statlab.parted(id int) PARTITION BY RANGE (id)`,
 		`CREATE TABLE statlab.parted_1 PARTITION OF statlab.parted FOR VALUES FROM (0) TO (1000)`,
 		`INSERT INTO statlab.parted SELECT generate_series(1, 900)`, `ANALYZE statlab.parted_1`)
-	runGenerated(t, admin, "postgres", "statlab.stale", "statlab.never_done", "statlab.empty", "statlab.fresh", "statlab.parted", "statlab.parted_1")
+	runGenerated(t, admin, "postgres", "statlab.stale", "statlab.never_done", "statlab.empty", "statlab.small", "statlab.fresh", "statlab.parted", "statlab.parted_1")
 	execAll(t, admin, flush)
 
-	r := readStatistics(t, "postgres", "postgres://stats_probe:Probe%212026@localhost:5433/findiff_demo?sslmode=disable")
+	// Somebody changes tables at the same time: reading must not wait for that.
+	tx, err := admin.Begin()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`LOCK TABLE statlab.never_done, statlab.small, statlab.parted IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	const probe = "postgres://stats_probe:Probe%212026@localhost:5433/findiff_demo?sslmode=disable"
+	r := readStatistics(t, "postgres", probe)
+	if o := statsOf(t, r, "statlab.small", adapters.StatsTable, ""); o.Missing {
+		t.Errorf("autovacuum does not look at a table this small: %+v", o)
+	}
+	cut := checkCut(t, "postgres", probe, "statlab.parted")
+	recent(t, statsOf(t, cut, "statlab.parted", adapters.StatsPartition, "statlab.parted_1"))
 	o := statsOf(t, r, "statlab.stale", adapters.StatsTable, "")
 	recent(t, o)
 	if !o.Stale || o.Missing || !o.AutoOff || o.Changes == nil || *o.Changes != 3000 || o.StaleAfter == nil || *o.StaleAfter != 550 {
@@ -308,14 +406,26 @@ func TestMSSQLStatistics(t *testing.T) {
 		`CREATE TABLE stat_fresh(id int PRIMARY KEY)`, `CREATE TABLE stat_hidden(id int PRIMARY KEY)`,
 		`INSERT INTO stat_stale SELECT TOP 5000 ROW_NUMBER() OVER (ORDER BY (SELECT 1)), 1 FROM sys.all_columns a CROSS JOIN sys.all_columns b`,
 		`INSERT INTO stat_never SELECT id FROM stat_stale`, `INSERT INTO stat_fresh SELECT id FROM stat_stale`,
+		`DROP TABLE IF EXISTS stat_columns`, `CREATE TABLE stat_columns(id int)`, `INSERT INTO stat_columns SELECT id FROM stat_stale`,
+		`CREATE CLUSTERED COLUMNSTORE INDEX cci ON stat_columns`, `UPDATE STATISTICS stat_columns WITH FULLSCAN`,
 		`CREATE STATISTICS st_v ON stat_stale(v) WITH NORECOMPUTE`,
 		`UPDATE STATISTICS stat_stale`, `UPDATE STATISTICS stat_fresh`,
 		`UPDATE STATISTICS stat_stale st_v WITH NORECOMPUTE`,
 		`UPDATE stat_stale SET v = 2 WHERE id <= 4000`)
-	t.Cleanup(func() { _, _ = admin.Exec(`DROP TABLE IF EXISTS stat_stale, stat_never, stat_fresh, stat_hidden`) })
-	runGenerated(t, admin, "mssql", "dbo.stat_stale", "dbo.stat_never", "dbo.stat_fresh")
+	t.Cleanup(func() {
+		_, _ = admin.Exec(`DROP TABLE IF EXISTS stat_stale, stat_never, stat_fresh, stat_hidden, stat_columns`)
+	})
+	runGenerated(t, admin, "mssql", "dbo.stat_stale", "dbo.stat_never", "dbo.stat_fresh", "dbo.stat_columns")
 
-	r := readStatistics(t, "mssql", "sqlserver://stats_probe:Probe!2026@localhost:1434?database=findiff_demo&encrypt=disable")
+	const probe = "sqlserver://stats_probe:Probe!2026@localhost:1434?database=findiff_demo&encrypt=disable"
+	checkCut(t, "mssql", probe, "dbo.stat_fresh")
+	r := readStatistics(t, "mssql", probe)
+	statsOf(t, r, "dbo.stat_columns", adapters.StatsTable, "")
+	for _, o := range r.Objects {
+		if o.Table == "dbo.stat_columns" && o.Missing {
+			t.Errorf("nobody can gather statistics for a columnstore index: %+v", o)
+		}
+	}
 	recent(t, statsOf(t, r, "dbo.stat_stale", adapters.StatsTable, ""))
 	if o := statsOf(t, r, "dbo.stat_stale", adapters.StatsColumns, "st_v"); !o.Stale || !o.AutoOff || o.Changes == nil || *o.Changes != 4000 || *o.StaleAfter != 1500 {
 		t.Errorf("st_v: %+v", o)
@@ -351,6 +461,18 @@ func TestMySQLStatistics(t *testing.T) {
 			t.Cleanup(func() { _, _ = admin.Exec(`DROP TABLE IF EXISTS stat_one, stat_never, stat_manual, stat_parts`) })
 			runGenerated(t, admin, engine, "findiff_demo.stat_one", "findiff_demo.stat_never", "findiff_demo.stat_manual", "findiff_demo.stat_parts")
 
+			// MySQL 8 would keep what is read about a table for a day, for every session.
+			execAll(t, admin, `DROP TABLE IF EXISTS stat_cache`, `CREATE TABLE stat_cache(id int PRIMARY KEY)`, `GRANT SELECT ON findiff_demo.stat_cache TO stats_probe`)
+			readStatistics(t, engine, "stats_probe:Probe!2026"+address)
+			execAll(t, admin, `INSERT INTO stat_cache VALUES (1), (2), (3)`, `ANALYZE TABLE stat_one`)
+			if engine == "mysql" {
+				var kept int
+				if err := admin.QueryRow(`SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'findiff_demo' AND table_name = 'stat_cache' AND update_time IS NULL`).Scan(&kept); err != nil || kept != 0 {
+					t.Errorf("another session sees the table as FinDiff read it: %d %v", kept, err)
+				}
+			}
+			execAll(t, admin, `DROP TABLE stat_cache`)
+			checkCut(t, engine, "stats_probe:Probe!2026"+address, "findiff_demo.stat_never")
 			r := readStatistics(t, engine, "stats_probe:Probe!2026"+address)
 			recent(t, statsOf(t, r, "findiff_demo.stat_one", adapters.StatsTable, ""))
 			if o := statsOf(t, r, "findiff_demo.stat_never", adapters.StatsTable, ""); !o.Missing {

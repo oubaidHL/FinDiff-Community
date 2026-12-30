@@ -25,3 +25,6 @@ Engine-specific notes:
 
 The Statistics page needs a few more read rights on Oracle and MySQL/MariaDB, listed in
 [REFERENCE.md](REFERENCE.md#optimizer-statistics). They give no way to gather, lock or flush statistics.
+On MySQL 8 the page sends one fixed statement that is not a `SELECT`:
+`SET SESSION information_schema_stats_expiry = 0`. It changes the session of FinDiff only, and keeps the server
+from storing what FinDiff reads there.

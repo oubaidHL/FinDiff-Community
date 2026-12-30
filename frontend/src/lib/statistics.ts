@@ -31,5 +31,5 @@ export function formatDuration(seconds: number): string {
 
 // The snooze that covers a finding and lasts longest; an empty kind or subject covers all.
 export function snoozeOf(f: StatsFinding, silences: StatsSilence[]): StatsSilence | undefined {
-  return silences.filter((s) => (!s.kind || s.kind === f.kind) && (!s.subject || s.subject === f.subject)).sort((a, b) => b.until.localeCompare(a.until))[0]
+  return silences.filter((s) => (s.key ? s.key === f.key : (!s.kind || s.kind === f.kind) && (!s.subject || s.subject === f.subject))).sort((a, b) => b.until.localeCompare(a.until))[0]
 }

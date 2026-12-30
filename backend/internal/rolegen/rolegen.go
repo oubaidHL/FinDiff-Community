@@ -107,7 +107,9 @@ func generateOracle(role string, tables []string) Result {
 	}
 	b.WriteString("\n-- For the Statistics page: the state of the optimizer statistics and the runs that gather them.\n" +
 		"-- Run this part as SYS (SYSDBA). These views hold no table data. Leave out what you do not want to give:\n" +
-		"-- the page says what is missing.\n")
+		"-- the page says what is missing.\n" +
+		"-- DBA_SCHEDULER_JOBS and DBA_SCHEDULER_PROGRAMS show the code of all jobs. Leave them out when somebody\n" +
+		"-- wrote a password in one: FinDiff then only knows the jobs that you name in its settings.\n")
 	for _, v := range oracle.StatisticsViews {
 		fmt.Fprintf(&b, "GRANT SELECT ON SYS.%s TO %s;\n", v, role)
 	}

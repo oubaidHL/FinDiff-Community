@@ -151,7 +151,7 @@ FinDiff checks every 6 hours by default; editors can start a check with *Check n
 | Alert (`change_type`) | When | Default |
 |---|---|---|
 | `STATS_STALE` | The engine counts the statistics as stale | on, after 48 hours |
-| `STATS_MISSING` | Rows, but no statistics | on, after 48 hours (off for SQLite) |
+| `STATS_MISSING` | Never gathered, although there may be rows. On Oracle an empty table counts when space was set aside for it. On PostgreSQL and SQL Server a small table counts only from the number of rows where the engine would gather by itself | on, after 48 hours (off for SQLite) |
 | `STATS_OLD` | Older than this many days. Tables without a known change do not count | 30 days |
 | `STATS_LOCKED` | The statistics are locked | on |
 | `STATS_AUTO_OFF` | The automatic renewal is switched off for the table or the database (same switch as locked) | on |
@@ -159,9 +159,9 @@ FinDiff checks every 6 hours by default; editors can start a check with *Check n
 | `STATS_GATHER_SLOW` | The last run took longer than `median + 5 × scaled-MAD` and 3× the median of the runs before it, and more than 5 minutes. Needs 5 earlier runs | on |
 | `STATS_NO_RECENT_RUN` | No automatic or scheduled run succeeded in this many hours | 48 hours |
 
-- The 48 hours give the next nightly run the time to repair stale or missing statistics before anybody is told.
+- The 48 hours give the next nightly run the time to repair stale or missing statistics before anybody is told. They count for each partition and index on its own, and start again when the statistics were gathered in between. A partition that gets a problem later is a new alert.
 - Each alert says what was seen and what was expected. It is given to your alert channels once per problem; a new failed run is a new problem. As for every alert, a message that a channel did not take is written down under System Health and not sent again. The event is `FINDIFF_STATISTICS`, and alert rules can route it by table and kind. These alerts never open a PagerDuty or Opsgenie incident.
-- A **snooze** (1, 7 or 30 days) holds back the alert, not the problem on the page. A problem that is still there when the snooze ends is sent then.
+- A **snooze** (1, 7 or 30 days) holds back the alert, not the problem on the page. A problem that is still there when the snooze ends is sent then. The snooze of a problem of the whole database hides no table.
 - The descriptions of the problems are in English, in alerts and on the page.
 
 **Good to know about Oracle**
@@ -170,11 +170,19 @@ FinDiff checks every 6 hours by default; editors can start a check with *Check n
 - Scheduler jobs are found when their action, their program or a procedure they call directly uses `DBMS_STATS`. Name other jobs in the settings, as `OWNER.NAME` with `*` for any text. Jobs of `SYS` are left out unless you name them.
 - Oracle keeps the list of runs for about a month. FinDiff reads the last 30 days.
 - System schemas are left out, as [everywhere](#oracle-system-schemas-are-left-out), also in the list of runs: Oracle's automatic job fails for a few objects of `SYS` every night, and nobody can repair that.
-- At most 10,000 tables, 10,000 partitions and 10,000 indexes are read, those with a problem first. The page says when there are more.
+- At most 10,000 tables, 10,000 partitions and 10,000 indexes are read, those with a problem first, and always the tables you watch. The page says when there are more. The other engines have similar limits.
+
+**Good to know about the other engines**
+
+- **SQL Server** renews statistics when a query needs them. The ones it made by itself for a single query (`_WA_Sys_…`) can stay behind for ever when nobody asks again, so they never count as stale, unless their renewal is switched off. Statistics of an index, or made by hand, do count. Columnstore indexes keep no such statistics and are left out.
+- **MySQL 8** keeps the sizes and times of tables that a session reads for a day, for all sessions. FinDiff sets `information_schema_stats_expiry = 0` for its own session before it reads them, so nothing is kept.
+- **PostgreSQL** is read without waiting for locks on your tables.
+
+**Load.** Only the data dictionary is read, never the rows of a table (on SQLite: at most one row). Databases are checked one after the other, and a check stops after 10 minutes. An Oracle database with 7,600 partitions took less than a second on a small test server. If yours takes much longer, choose a longer interval in the settings.
 
 **Rights.** *Databases → Read-only role SQL* writes these grants for you.
 
-- **Oracle:** `SELECT` on these views, given by `SYS`: `DBA_TAB_STATISTICS`, `DBA_IND_STATISTICS`, `DBA_TABLES`, `DBA_INDEXES`, `DBA_TAB_PARTITIONS`, `DBA_TAB_SUBPARTITIONS`, `DBA_TAB_MODIFICATIONS`, `DBA_TAB_STAT_PREFS`, `DBA_OPTSTAT_OPERATIONS`, `DBA_OPTSTAT_OPERATION_TASKS`, `DBA_AUTOTASK_CLIENT`, `DBA_AUTOTASK_JOB_HISTORY`, `DBA_SCHEDULER_JOBS`, `DBA_SCHEDULER_PROGRAMS`, `DBA_SCHEDULER_JOB_RUN_DETAILS`, `DBA_DEPENDENCIES`. `SELECT_CATALOG_ROLE` works too, but opens the whole data dictionary. Without them FinDiff uses the `ALL_` views, which show only the tables the login may read, and the page names what is missing and the grant for it.
+- **Oracle:** `SELECT` on these views, given by `SYS`: `DBA_TAB_STATISTICS`, `DBA_IND_STATISTICS`, `DBA_TABLES`, `DBA_INDEXES`, `DBA_TAB_PARTITIONS`, `DBA_TAB_SUBPARTITIONS`, `DBA_TAB_MODIFICATIONS`, `DBA_TAB_STAT_PREFS`, `DBA_OPTSTAT_OPERATIONS`, `DBA_OPTSTAT_OPERATION_TASKS`, `DBA_AUTOTASK_CLIENT`, `DBA_AUTOTASK_JOB_HISTORY`, `DBA_SCHEDULER_JOBS`, `DBA_SCHEDULER_PROGRAMS`, `DBA_SCHEDULER_JOB_RUN_DETAILS`, `DBA_DEPENDENCIES`. `SELECT_CATALOG_ROLE` works too, but opens the whole data dictionary. `DBA_SCHEDULER_JOBS` and `DBA_SCHEDULER_PROGRAMS` show the code of all jobs: leave them out when a password is written in one, and name the jobs in the settings. FinDiff neither stores nor shows this code. Without the views FinDiff uses the `ALL_` views, which show only the tables the login may read, and the page names what is missing and the grant for it.
 - **MySQL, MariaDB:** `SELECT` on `mysql.innodb_table_stats`, for the time of the last update.
 - **PostgreSQL, SQL Server, SQLite:** nothing more than reading the tables.
 

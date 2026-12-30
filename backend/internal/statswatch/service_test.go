@@ -23,10 +23,12 @@ type fakeDB struct {
 	adapters.DBAdapter
 	report adapters.StatisticsReport
 	err    error
+	asked  adapters.StatisticsRequest
 }
 
 func (f *fakeDB) Close() error { return nil }
-func (f *fakeDB) ReadStatistics(context.Context, time.Time, []string) (*adapters.StatisticsReport, error) {
+func (f *fakeDB) ReadStatistics(_ context.Context, want adapters.StatisticsRequest) (*adapters.StatisticsReport, error) {
+	f.asked = want
 	r := f.report
 	return &r, f.err
 }
@@ -100,6 +102,9 @@ func TestStaleStatisticsAreAnnouncedOnceAndAfterTheWait(t *testing.T) {
 	w.want(w.check(0))
 	w.want(w.check(47 * time.Hour))
 	w.want(w.check(time.Hour), KindStale)
+	if !slices.Equal(w.db.asked.Watched, []string{"A.T"}) {
+		t.Errorf("asked for %+v", w.db.asked)
+	}
 	p := w.sent[0][0].Payload
 	if p.TableLabel != "Sales" || p.TableRaw != "A.T" || p.Environment != "dwh" || !strings.Contains(p.Changes[0].NewValue, "since 2026-12-30 12:00 UTC at least") {
 		t.Errorf("%+v", p)
@@ -128,7 +133,7 @@ func TestSnooze(t *testing.T) {
 	w := newWorld(t)
 	ctx := context.Background()
 	w.db.report.Objects = []adapters.StatisticsObject{table("A.T", func(o *adapters.StatisticsObject) { o.Locked = "ALL" })}
-	if _, err := w.svc.Silence(ctx, w.id, KindLocked, "A.T", 24, "somebody"); err != nil {
+	if _, err := w.svc.Silence(ctx, w.id, KindLocked, "A.T", "", 24, "somebody"); err != nil {
 		t.Fatal(err)
 	}
 	w.want(w.check(0))
@@ -138,7 +143,7 @@ func TestSnooze(t *testing.T) {
 		kind  string
 		hours int
 	}{{"NONSENSE", 5}, {"", 0}, {"", 9000}} {
-		if _, err := w.svc.Silence(ctx, w.id, bad.kind, "", bad.hours, ""); err == nil {
+		if _, err := w.svc.Silence(ctx, w.id, bad.kind, "", "", bad.hours, ""); err == nil {
 			t.Errorf("%+v was accepted", bad)
 		}
 	}
@@ -169,6 +174,128 @@ func TestAFailedReadingKeepsWhatIsKnown(t *testing.T) {
 	w.want(w.check(time.Hour))
 	w.db.report = locked
 	w.want(w.check(time.Hour))
+}
+
+func part(name string, stale bool, analyzed time.Time) adapters.StatisticsObject {
+	return table("A.T", func(o *adapters.StatisticsObject) {
+		o.Kind, o.Name, o.Stale, o.LastAnalyzed = adapters.StatsPartition, name, stale, &analyzed
+	})
+}
+
+func (w *world) seen() string {
+	w.t.Helper()
+	if len(w.sent) != 1 || len(w.sent[0]) != 1 {
+		w.t.Fatalf("sent %+v", w.sent)
+	}
+	return w.sent[0][0].Payload.Changes[0].NewValue
+}
+
+func TestEveryPartitionHasItsOwnWait(t *testing.T) {
+	w := newWorld(t)
+	old := now.Add(-100 * time.Hour)
+	set := func(stale ...string) {
+		w.db.report.Objects = []adapters.StatisticsObject{table("A.T", func(*adapters.StatisticsObject) {})}
+		for _, p := range []string{"P1", "P2", "P3", "P7"} {
+			w.db.report.Objects = append(w.db.report.Objects, part(p, slices.Contains(stale, p), old))
+		}
+	}
+	// A new partition is stale every day, and repaired in the night after.
+	set("P1")
+	w.want(w.check(0))
+	set("P2")
+	w.want(w.check(24 * time.Hour))
+	set("P3")
+	w.want(w.check(24 * time.Hour))
+
+	// P3 stays: its own 48 hours count.
+	w.want(w.check(47 * time.Hour))
+	set("P3", "P7")
+	w.want(w.check(time.Hour), KindStale)
+	if got := w.seen(); got != "Stale: 1 partition (P3). It has been like this since 2027-01-01 12:00 UTC at least." {
+		t.Error(got)
+	}
+	// P7 is a new problem, although the table has been announced.
+	w.want(w.check(48*time.Hour), KindStale)
+	if got := w.seen(); got != "Stale: 1 partition (P7). It has been like this since 2027-01-03 12:00 UTC at least." {
+		t.Error(got)
+	}
+	w.want(w.check(48 * time.Hour))
+	if v, err := w.svc.Get(context.Background(), w.id); err != nil || len(v.Findings) != 1 || v.Findings[0].Seen != "Stale: 2 partitions (P3, P7)." || v.Findings[0].AlertedAt == nil {
+		t.Errorf("%+v %v", v, err)
+	}
+}
+
+func TestABusyTableThatIsGatheredEveryNightIsNoProblem(t *testing.T) {
+	w := newWorld(t)
+	for range 5 {
+		gathered := w.at.Add(-2 * time.Hour)
+		w.db.report.Objects = []adapters.StatisticsObject{table("A.T", func(o *adapters.StatisticsObject) { o.Stale, o.LastAnalyzed = true, &gathered })}
+		w.want(w.check(0))
+		second := gathered.Add(time.Second) // the same gathering: the times are worked out from ages
+		w.db.report.Objects[0].LastAnalyzed = &second
+		w.want(w.check(24 * time.Hour))
+	}
+	w.want(w.check(24*time.Hour), KindStale) // and now nobody gathered any more
+}
+
+func TestALostRightIsNoRepair(t *testing.T) {
+	w := newWorld(t)
+	full := adapters.StatisticsReport{Objects: []adapters.StatisticsObject{table("A.T", func(o *adapters.StatisticsObject) { o.Locked = "ALL" })},
+		Runs: []adapters.StatisticsRun{run("scheduler", "A.J", "", adapters.RunFailed, time.Hour, 5)}}
+	w.db.report = full
+	w.want(w.check(0), KindLocked, KindFailed)
+
+	w.db.report = adapters.StatisticsReport{Gaps: []adapters.StatisticsGap{
+		{Part: "tables", Views: []string{"DBA_TAB_STATISTICS"}, Partial: true}, {Part: "jobs", Views: []string{"DBA_SCHEDULER_JOBS"}, Partial: true}}}
+	limited := w.db.report.Gaps
+	for range 3 {
+		w.want(w.check(time.Hour))
+	}
+	w.db.report = full
+	w.want(w.check(time.Hour)) // nothing is said twice
+
+	// Without the right from the start, a problem that is gone is gone.
+	w = newWorld(t)
+	full.Gaps = limited
+	w.db.report = full
+	w.want(w.check(0), KindLocked, KindFailed)
+	w.db.report = adapters.StatisticsReport{Gaps: limited}
+	w.check(time.Hour)
+	if v, err := w.svc.Get(context.Background(), w.id); err != nil || len(v.Findings) != 0 {
+		t.Errorf("%+v %v", v.Findings, err)
+	}
+}
+
+func TestATableThatIsCutOffTheListKeepsItsProblem(t *testing.T) {
+	w := newWorld(t)
+	big := table("A.BIG", func(o *adapters.StatisticsObject) { o.Locked, o.NumRows = "ALL", num(5_000_000) })
+	w.db.report.Objects = []adapters.StatisticsObject{big}
+	w.want(w.check(0), KindLocked)
+	w.db.report = adapters.StatisticsReport{Gaps: []adapters.StatisticsGap{{Part: "truncated_tables", Partial: true}}}
+	w.want(w.check(time.Hour))
+	w.db.report.Objects = []adapters.StatisticsObject{big}
+	w.want(w.check(time.Hour))
+}
+
+func TestASnoozeOfADatabaseProblemHidesNoTable(t *testing.T) {
+	w := newWorld(t)
+	ctx := context.Background()
+	key := KindAutoOff + "|innodb_stats_auto_recalc"
+	if _, err := w.svc.Silence(ctx, w.id, "", "", key, 24, "somebody"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.svc.Silence(ctx, w.id, "", "", "NONSENSE|x", 24, ""); err == nil {
+		t.Error("an unknown problem was accepted")
+	}
+	silences, err := w.svc.store.ListStatsSilences(ctx, w.id, w.at)
+	if err != nil || len(silences) != 1 {
+		t.Fatal(silences, err)
+	}
+	for k, want := range map[string]bool{key: true, KindAutoOff + "|innodb_stats_persistent": false, KindAutoOff + "|A.T": false} {
+		if silenced(store.StatsFinding{Key: k, Kind: KindAutoOff}, silences) != want {
+			t.Error(k)
+		}
+	}
 }
 
 func TestDue(t *testing.T) {

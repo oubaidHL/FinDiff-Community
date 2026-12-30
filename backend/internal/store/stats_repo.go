@@ -5,6 +5,8 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 )
@@ -30,6 +32,16 @@ type StatsFinding struct {
 	FirstSeenAt time.Time  `json:"first_seen_at"`
 	AlertAfter  time.Time  `json:"alert_after"`
 	AlertedAt   *time.Time `json:"alerted_at"`
+
+	Parts  map[string]StatsPart `json:"-"` // by kind and name of the part of the table
+	Hidden []string             `json:"-"` // what could not be read when the problem was last seen
+}
+
+// StatsPart is the problem of one part of a table: a partition, an index, or the table itself.
+type StatsPart struct {
+	Since    time.Time  `json:"since"`
+	Analyzed *time.Time `json:"analyzed,omitempty"` // the gathering that the problem is about
+	Alerted  bool       `json:"alerted,omitempty"`
 }
 
 type StatsSilence struct {
@@ -37,6 +49,7 @@ type StatsSilence struct {
 	DatabaseID string    `json:"-"`
 	Kind       string    `json:"kind"`
 	Subject    string    `json:"subject"`
+	Key        string    `json:"key"` // of one single problem; Kind and Subject do not count then
 	Until      time.Time `json:"until"`
 	CreatedBy  string    `json:"created_by"`
 	CreatedAt  time.Time `json:"created_at"`
@@ -94,7 +107,7 @@ func (s *Store) SaveStatsReport(ctx context.Context, databaseID, reportJSON stri
 }
 
 func (s *Store) ListStatsFindings(ctx context.Context, databaseID string) ([]StatsFinding, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT finding_key, kind, subject, table_name, seen, expected, first_seen_at, alert_after, alerted_at
+	rows, err := s.db.QueryContext(ctx, `SELECT finding_key, kind, subject, table_name, seen, expected, first_seen_at, alert_after, alerted_at, parts_json, hidden_json
 		FROM stats_findings WHERE database_id = ? ORDER BY first_seen_at DESC, kind, subject`, databaseID)
 	if err != nil {
 		return nil, fmt.Errorf("listing the statistics findings: %w", err)
@@ -104,7 +117,11 @@ func (s *Store) ListStatsFindings(ctx context.Context, databaseID string) ([]Sta
 	for rows.Next() {
 		f := StatsFinding{DatabaseID: databaseID}
 		var alerted sql.NullTime
-		if err := rows.Scan(&f.Key, &f.Kind, &f.Subject, &f.Table, &f.Seen, &f.Expected, &f.FirstSeenAt, &f.AlertAfter, &alerted); err != nil {
+		var parts, hidden string
+		if err := rows.Scan(&f.Key, &f.Kind, &f.Subject, &f.Table, &f.Seen, &f.Expected, &f.FirstSeenAt, &f.AlertAfter, &alerted, &parts, &hidden); err != nil {
+			return nil, fmt.Errorf("listing the statistics findings: %w", err)
+		}
+		if err := errors.Join(json.Unmarshal([]byte(parts), &f.Parts), json.Unmarshal([]byte(hidden), &f.Hidden)); err != nil {
 			return nil, fmt.Errorf("listing the statistics findings: %w", err)
 		}
 		f.AlertedAt = timePtr(alerted)
@@ -128,8 +145,16 @@ func (s *Store) ReplaceStatsFindings(ctx context.Context, databaseID string, fin
 		if f.AlertedAt != nil {
 			alerted = f.AlertedAt.UTC()
 		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO stats_findings (database_id, finding_key, kind, subject, table_name, seen, expected, first_seen_at, alert_after, alerted_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, databaseID, f.Key, f.Kind, f.Subject, f.Table, f.Seen, f.Expected, f.FirstSeenAt.UTC(), f.AlertAfter.UTC(), alerted); err != nil {
+		parts, err := json.Marshal(f.Parts)
+		if err != nil {
+			return fmt.Errorf("saving the statistics findings: %w", err)
+		}
+		hidden, err := json.Marshal(f.Hidden)
+		if err != nil {
+			return fmt.Errorf("saving the statistics findings: %w", err)
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO stats_findings (database_id, finding_key, kind, subject, table_name, seen, expected, first_seen_at, alert_after, alerted_at, parts_json, hidden_json)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, databaseID, f.Key, f.Kind, f.Subject, f.Table, f.Seen, f.Expected, f.FirstSeenAt.UTC(), f.AlertAfter.UTC(), alerted, string(parts), string(hidden)); err != nil {
 			return fmt.Errorf("saving the statistics findings: %w", err)
 		}
 	}
@@ -138,8 +163,8 @@ func (s *Store) ReplaceStatsFindings(ctx context.Context, databaseID string, fin
 
 func (s *Store) CreateStatsSilence(ctx context.Context, x StatsSilence) (string, error) {
 	id := NewID()
-	_, err := s.db.ExecContext(ctx, `INSERT INTO stats_silences (id, database_id, kind, subject, until, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		id, x.DatabaseID, x.Kind, x.Subject, x.Until.UTC(), x.CreatedBy, time.Now().UTC())
+	_, err := s.db.ExecContext(ctx, `INSERT INTO stats_silences (id, database_id, kind, subject, finding_key, until, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, x.DatabaseID, x.Kind, x.Subject, x.Key, x.Until.UTC(), x.CreatedBy, time.Now().UTC())
 	if err != nil {
 		return "", fmt.Errorf("saving the snooze: %w", err)
 	}
@@ -148,7 +173,7 @@ func (s *Store) CreateStatsSilence(ctx context.Context, x StatsSilence) (string,
 
 // ListStatsSilences returns the ones that are still in force.
 func (s *Store) ListStatsSilences(ctx context.Context, databaseID string, now time.Time) ([]StatsSilence, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, subject, until, created_by, created_at FROM stats_silences WHERE database_id = ? AND until > ? ORDER BY until`, databaseID, now.UTC())
+	rows, err := s.db.QueryContext(ctx, `SELECT id, kind, subject, finding_key, until, created_by, created_at FROM stats_silences WHERE database_id = ? AND until > ? ORDER BY until`, databaseID, now.UTC())
 	if err != nil {
 		return nil, fmt.Errorf("listing the snoozes: %w", err)
 	}
@@ -156,7 +181,7 @@ func (s *Store) ListStatsSilences(ctx context.Context, databaseID string, now ti
 	out := make([]StatsSilence, 0)
 	for rows.Next() {
 		x := StatsSilence{DatabaseID: databaseID}
-		if err := rows.Scan(&x.ID, &x.Kind, &x.Subject, &x.Until, &x.CreatedBy, &x.CreatedAt); err != nil {
+		if err := rows.Scan(&x.ID, &x.Kind, &x.Subject, &x.Key, &x.Until, &x.CreatedBy, &x.CreatedAt); err != nil {
 			return nil, fmt.Errorf("listing the snoozes: %w", err)
 		}
 		out = append(out, x)

@@ -17,9 +17,8 @@ import (
 
 const (
 	statsTimeFormat = "2006-01-02 15:04:05"
-	// changesLimit and runsLimit keep a very large database from filling the memory.
+	// changesLimit keeps a very large database from filling the memory.
 	changesLimit = 50_000
-	runsLimit    = 2_000
 
 	// userSchemas leaves out the schemas that Oracle maintains itself.
 	userSchemas = `%s NOT IN (SELECT username FROM all_users WHERE oracle_maintained = 'Y')`
@@ -58,9 +57,10 @@ func utcTime(v interface{}) *time.Time {
 }
 
 type statsReading struct {
-	a      *Adapter
-	report *adapters.StatisticsReport
-	login  string
+	a       *Adapter
+	report  *adapters.StatisticsReport
+	login   string
+	watched []string
 }
 
 // notAllowed tells a missing right from any other failure. Oracle hides what a login may not read
@@ -156,8 +156,8 @@ func (r *statsReading) cut(rows []map[string]interface{}, limit int, part string
 }
 
 // ReadStatistics implements adapters.StatisticsReader.
-func (a *Adapter) ReadStatistics(ctx context.Context, runsSince time.Time, jobs []string) (*adapters.StatisticsReport, error) {
-	r := &statsReading{a: a, report: &adapters.StatisticsReport{}}
+func (a *Adapter) ReadStatistics(ctx context.Context, want adapters.StatisticsRequest) (*adapters.StatisticsReport, error) {
+	r := &statsReading{a: a, watched: want.Watched, report: &adapters.StatisticsReport{}}
 	who, err := common.SelectMaps(ctx, a.db, `SELECT USER AS login FROM dual`)
 	if err != nil {
 		return nil, fmt.Errorf("reading the statistics: %w", err)
@@ -167,9 +167,9 @@ func (a *Adapter) ReadStatistics(ctx context.Context, runsSince time.Time, jobs 
 	}
 	for _, step := range []func(context.Context) error{
 		r.objects,
-		func(ctx context.Context) error { return r.operations(ctx, runsSince) },
-		func(ctx context.Context) error { return r.automaticJob(ctx, runsSince) },
-		func(ctx context.Context) error { return r.scheduledJobs(ctx, runsSince, jobs) },
+		func(ctx context.Context) error { return r.operations(ctx, want.RunsSince) },
+		func(ctx context.Context) error { return r.automaticJob(ctx, want.RunsSince) },
+		func(ctx context.Context) error { return r.scheduledJobs(ctx, want.RunsSince, want.Jobs) },
 	} {
 		if err := step(ctx); err != nil {
 			return nil, fmt.Errorf("reading the statistics: %w", err)
@@ -178,20 +178,38 @@ func (a *Adapter) ReadStatistics(ctx context.Context, runsSince time.Time, jobs 
 	return r.report, nil
 }
 
+// list reads rows that are about tables: the first ones, and those of the watched tables in any case.
+// query ends with its conditions; name is the full name of the table in it.
+func (r *statsReading) list(ctx context.Context, part, query, name, order string, limit int) (rows []map[string]interface{}, ok, cut bool, err error) {
+	rows, cut, err = common.Listed(limit, r.watched, func(names []string) (rows []map[string]interface{}, err error) {
+		more, args := "", []any(nil)
+		if len(names) > 0 {
+			more, args = common.InNames(name, names, 1, func(i int) string { return fmt.Sprintf(":%d", i) })
+			more = " AND " + more
+		}
+		rows, ok, err = r.read(ctx, part, true, query+more+` ORDER BY `+order+` FETCH FIRST `+fmt.Sprint(limit+1)+` ROWS ONLY`, args...)
+		return rows, err
+	}, func(row map[string]interface{}) string {
+		return oracleKey(row, "OWNER", "TABLE_NAME", "PARTITION_NAME", "SUBPARTITION_NAME", "INDEX_NAME")
+	})
+	if cut {
+		r.note(adapters.StatisticsGap{Part: "truncated_" + part, Partial: true})
+	}
+	return rows, ok, cut, err
+}
+
 const problemsFirst = `CASE WHEN s.last_analyzed IS NULL OR s.stale_stats = 'YES' OR s.stattype_locked IS NOT NULL THEN 0 ELSE 1 END, s.num_rows DESC NULLS LAST`
 
 // objects reads tables, partitions and indexes. The statistics of temporary tables are left out:
 // their rows belong to one session.
 func (r *statsReading) objects(ctx context.Context) error {
-	limit := fmt.Sprintf(` FETCH FIRST %d ROWS ONLY`, common.StatsObjectLimit+1)
 	columns := `s.num_rows, s.stale_stats, s.stattype_locked, ` + dateUTC("s.last_analyzed") + ` AS last_analyzed`
 
-	tables, ok, err := r.read(ctx, "tables", true, `
+	tables, ok, _, err := r.list(ctx, "tables", `
 		SELECT s.owner, s.table_name, t.segment_created, `+columns+`
 		FROM dba_tab_statistics s
 		JOIN dba_tables t ON t.owner = s.owner AND t.table_name = s.table_name
-		WHERE s.object_type = 'TABLE' AND t.temporary = 'N' AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.owner")+`
-		ORDER BY `+problemsFirst+limit)
+		WHERE s.object_type = 'TABLE' AND t.temporary = 'N' AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.owner"), `s.owner || '.' || s.table_name`, problemsFirst, common.StatsObjectLimit)
 	if err != nil {
 		return err
 	}
@@ -199,56 +217,67 @@ func (r *statsReading) objects(ctx context.Context) error {
 		gap := r.report.Gaps[len(r.report.Gaps)-1]
 		return fmt.Errorf("the list of tables could not be read (%s %s)", strings.Join(gap.Views, ", "), gap.Error)
 	}
-	tables, _ = r.cut(tables, common.StatsObjectLimit, "tables")
 
-	parts, _, err := r.read(ctx, "partitions", true, `
-		SELECT s.owner, s.table_name, s.partition_name, s.subpartition_name, s.object_type,
-		       NVL(sp.segment_created, p.segment_created) AS segment_created, `+columns+`
+	// Temporary tables have no partitions.
+	parts, _, _, err := r.list(ctx, "partitions", `
+		SELECT s.owner, s.table_name, s.partition_name, s.subpartition_name, `+columns+`
 		FROM dba_tab_statistics s
-		JOIN dba_tables t ON t.owner = s.owner AND t.table_name = s.table_name
-		LEFT JOIN dba_tab_partitions p ON p.table_owner = s.owner AND p.table_name = s.table_name AND p.partition_name = s.partition_name
-		LEFT JOIN dba_tab_subpartitions sp ON sp.table_owner = s.owner AND sp.table_name = s.table_name AND sp.partition_name = s.partition_name AND sp.subpartition_name = s.subpartition_name
-		WHERE s.object_type IN ('PARTITION', 'SUBPARTITION') AND t.temporary = 'N' AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.owner")+`
-		ORDER BY `+problemsFirst+limit)
+		WHERE s.object_type IN ('PARTITION', 'SUBPARTITION') AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.owner"), `s.owner || '.' || s.table_name`, problemsFirst, common.StatsObjectLimit)
 	if err != nil {
 		return err
 	}
-	parts, _ = r.cut(parts, common.StatsObjectLimit, "partitions")
+	if slices.ContainsFunc(parts, func(row map[string]interface{}) bool { return row["LAST_ANALYZED"] == nil }) {
+		// Read on their own: Oracle takes a millisecond for each partition to join them.
+		unused := map[string]bool{}
+		for _, q := range []string{
+			`SELECT s.table_owner AS owner, s.table_name, s.partition_name, NULL AS subpartition_name FROM dba_tab_partitions s`,
+			`SELECT s.table_owner AS owner, s.table_name, s.partition_name, s.subpartition_name FROM dba_tab_subpartitions s`,
+		} {
+			rows, _, _, err := r.list(ctx, "partitions", q+` WHERE s.segment_created = 'NO' AND s.last_analyzed IS NULL AND `+fmt.Sprintf(userSchemas, "s.table_owner"),
+				`s.table_owner || '.' || s.table_name`, `s.table_owner, s.table_name`, changesLimit)
+			if err != nil {
+				return err
+			}
+			for _, row := range rows {
+				unused[oracleKey(row, "OWNER", "TABLE_NAME", "PARTITION_NAME", "SUBPARTITION_NAME")] = true
+			}
+		}
+		for _, row := range parts {
+			if unused[oracleKey(row, "OWNER", "TABLE_NAME", "PARTITION_NAME", "SUBPARTITION_NAME")] {
+				row["SEGMENT_CREATED"] = "NO"
+			}
+		}
+	}
 
-	indexes, _, err := r.read(ctx, "indexes", true, `
+	indexes, _, _, err := r.list(ctx, "indexes", `
 		SELECT s.table_owner AS owner, s.table_name, s.index_name, i.segment_created, `+columns+`
 		FROM dba_ind_statistics s
 		JOIN dba_indexes i ON i.owner = s.owner AND i.index_name = s.index_name
 		WHERE s.object_type = 'INDEX' AND i.temporary = 'N' AND i.index_type NOT IN ('LOB', 'DOMAIN', 'CLUSTER')
-		  AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.table_owner")+`
-		ORDER BY `+problemsFirst+limit)
+		  AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.table_owner"), `s.table_owner || '.' || s.table_name`, problemsFirst, common.StatsObjectLimit)
 	if err != nil {
 		return err
 	}
 	if len(indexes) == 0 && slices.ContainsFunc(r.report.Gaps, func(g adapters.StatisticsGap) bool { return g.Part == "indexes" }) {
 		// ALL_IND_STATISTICS stays empty for somebody who may only read the tables. ALL_INDEXES does
 		// not, but it cannot tell stale or locked.
-		indexes, err = common.SelectMaps(ctx, r.a.db, `
+		indexes, _, _, err = r.list(ctx, "indexes", `
 			SELECT s.table_owner AS owner, s.table_name, s.index_name, s.segment_created, s.num_rows, `+dateUTC("s.last_analyzed")+` AS last_analyzed
 			FROM all_indexes s
-			WHERE s.temporary = 'N' AND s.index_type NOT IN ('LOB', 'DOMAIN', 'CLUSTER') AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.table_owner")+`
-			ORDER BY s.num_rows DESC NULLS FIRST`+limit)
+			WHERE s.temporary = 'N' AND s.index_type NOT IN ('LOB', 'DOMAIN', 'CLUSTER') AND s.table_name NOT LIKE 'BIN$%' AND `+fmt.Sprintf(userSchemas, "s.table_owner"), `s.table_owner || '.' || s.table_name`, `s.num_rows DESC NULLS FIRST`, common.StatsObjectLimit)
 		if err != nil {
 			return err
 		}
 	}
-	indexes, _ = r.cut(indexes, common.StatsObjectLimit, "indexes")
 
-	changes, changesKnown, err := r.read(ctx, "changes", true, `
-		SELECT m.table_owner, m.table_name, m.partition_name, m.subpartition_name,
+	changes, changesKnown, changesCut, err := r.list(ctx, "changes", `
+		SELECT m.table_owner AS owner, m.table_name, m.partition_name, m.subpartition_name,
 		       NVL(m.inserts, 0) + NVL(m.updates, 0) + NVL(m.deletes, 0) AS changes
 		FROM dba_tab_modifications m
-		WHERE `+fmt.Sprintf(userSchemas, "m.table_owner")+`
-		ORDER BY changes DESC FETCH FIRST `+fmt.Sprint(changesLimit+1)+` ROWS ONLY`)
+		WHERE `+fmt.Sprintf(userSchemas, "m.table_owner"), `m.table_owner || '.' || m.table_name`, `changes DESC`, changesLimit)
 	if err != nil {
 		return err
 	}
-	changes, changesCut := r.cut(changes, changesLimit, "changes")
 
 	prefs, _, err := r.read(ctx, "preferences", true, `
 		SELECT owner, table_name FROM dba_tab_stat_prefs WHERE preference_name = 'INCREMENTAL' AND preference_value = 'TRUE'`)
@@ -273,7 +302,7 @@ func oracleKey(row map[string]interface{}, columns ...string) string {
 func oracleObjects(tables, parts, indexes, changes []map[string]interface{}, changesComplete bool, prefs []map[string]interface{}) []adapters.StatisticsObject {
 	changed := map[string]*int64{}
 	for _, m := range changes {
-		changed[oracleKey(m, "TABLE_OWNER", "TABLE_NAME", "PARTITION_NAME", "SUBPARTITION_NAME")] = common.Whole(m["CHANGES"])
+		changed[oracleKey(m, "OWNER", "TABLE_NAME", "PARTITION_NAME", "SUBPARTITION_NAME")] = common.Whole(m["CHANGES"])
 	}
 	incremental := map[string]bool{}
 	for _, p := range prefs {
@@ -282,6 +311,7 @@ func oracleObjects(tables, parts, indexes, changes []map[string]interface{}, cha
 
 	var out []adapters.StatisticsObject
 	at := map[string]int{}
+	unchanged := map[string]bool{}
 	add := func(row map[string]interface{}, kind, name string) {
 		o := adapters.StatisticsObject{
 			Table: common.Text(row["OWNER"]) + "." + common.Text(row["TABLE_NAME"]), Kind: kind, Name: name,
@@ -295,8 +325,13 @@ func oracleObjects(tables, parts, indexes, changes []map[string]interface{}, cha
 			if o.Changes == nil && changesComplete && o.LastAnalyzed != nil {
 				o.Changes = new(int64)
 			}
-			o.Unchanged = o.Changes != nil && *o.Changes == 0
+			o.Unchanged = o.Changes == nil || *o.Changes == 0
 			o.Incremental = kind == adapters.StatsTable && incremental[oracleKey(row, "OWNER", "TABLE_NAME")]
+		} else {
+			// Changes are counted for the table, not for its indexes. A table that is not in the list
+			// has no known change either.
+			known, listed := unchanged[o.Table]
+			o.Unchanged = known || !listed
 		}
 		// From 19c on, statistics that Oracle keeps up while rows are changed ("real-time") are a
 		// second row for the same table. The gathered ones are the older.
@@ -307,10 +342,36 @@ func oracleObjects(tables, parts, indexes, changes []map[string]interface{}, cha
 			}
 			return
 		}
+		if kind == adapters.StatsTable {
+			unchanged[o.Table] = o.Unchanged
+		}
 		at[key] = len(out)
 		out = append(out, o)
 	}
+	// A partitioned table, or a partition with subpartitions, takes no space of its own: it was used
+	// when one of its parts was.
+	used := map[string]bool{}
+	for _, row := range parts {
+		inUse := row["LAST_ANALYZED"] != nil || common.Text(row["SEGMENT_CREATED"]) != "NO"
+		if common.Text(row["SUBPARTITION_NAME"]) != "" {
+			partition := oracleKey(row, "OWNER", "TABLE_NAME", "PARTITION_NAME")
+			used[partition] = used[partition] || inUse
+		}
+	}
+	for _, row := range parts {
+		if common.Text(row["SUBPARTITION_NAME"]) == "" {
+			partition, table := oracleKey(row, "OWNER", "TABLE_NAME", "PARTITION_NAME"), oracleKey(row, "OWNER", "TABLE_NAME")
+			inUse, divided := used[partition]
+			if divided && !inUse {
+				row["SEGMENT_CREATED"] = "NO"
+			}
+			used[table] = used[table] || row["LAST_ANALYZED"] != nil || common.Text(row["SEGMENT_CREATED"]) != "NO"
+		}
+	}
 	for _, row := range tables {
+		if inUse, divided := used[oracleKey(row, "OWNER", "TABLE_NAME")]; divided && !inUse {
+			row["SEGMENT_CREATED"] = "NO"
+		}
 		add(row, adapters.StatsTable, "")
 	}
 	for _, row := range parts {
@@ -330,22 +391,45 @@ func oracleObjects(tables, parts, indexes, changes []map[string]interface{}, cha
 // the schemas of Oracle is left out: Oracle makes many such calls for itself, and the automatic job
 // fails for a few objects of SYS every night.
 func (r *statsReading) operations(ctx context.Context, since time.Time) error {
-	rows, ok, err := r.read(ctx, "runs", false, `
-		SELECT o.id, o.operation, o.target, o.job_name, o.status, o.notes,
-		       `+timestampUTC("o.start_time")+` AS started, `+timestampUTC("o.end_time")+` AS ended,
-		       `+intervalSeconds("(NVL(o.end_time, SYSTIMESTAMP) - o.start_time)")+` AS seconds
-		FROM dba_optstat_operations o
-		WHERE LOWER(o.operation) LIKE 'gather%' AND SYS_EXTRACT_UTC(o.start_time) >= TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS')
-		  AND `+fmt.Sprintf(userSchemas, fmt.Sprintf(targetOwner, "o.target"))+`
-		ORDER BY o.start_time DESC FETCH FIRST `+fmt.Sprint(runsLimit+1)+` ROWS ONLY`, since.UTC().Format(statsTimeFormat))
+	read := func(more string) ([]map[string]interface{}, bool, bool, error) {
+		rows, ok, err := r.read(ctx, "runs", false, `
+			SELECT o.id, o.operation, o.target, o.job_name, o.status, o.notes,
+			       `+timestampUTC("o.start_time")+` AS started, `+timestampUTC("o.end_time")+` AS ended,
+			       `+intervalSeconds("(NVL(o.end_time, SYSTIMESTAMP) - o.start_time)")+` AS seconds
+			FROM dba_optstat_operations o
+			WHERE LOWER(o.operation) LIKE 'gather%' AND SYS_EXTRACT_UTC(o.start_time) >= TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS')
+			  AND `+fmt.Sprintf(userSchemas, fmt.Sprintf(targetOwner, "o.target"))+more+`
+			ORDER BY o.start_time DESC FETCH FIRST `+fmt.Sprint(common.StatsRunLimit+1)+` ROWS ONLY`, since.UTC().Format(statsTimeFormat))
+		if err != nil || !ok {
+			return nil, ok, false, err
+		}
+		rows, cut := r.cut(rows, common.StatsRunLimit, "runs")
+		return rows, true, cut, nil
+	}
+	rows, ok, cut, err := read("")
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return nil // the tasks need the same right
 	}
-	r.report.RunsKnown = true
-	rows, _ = r.cut(rows, runsLimit, "runs")
+	if cut {
+		// Many calls by hand must not hide the nightly run, or it would seem that there was none.
+		var byJobs []map[string]interface{}
+		if byJobs, ok, cut, err = read(` AND (o.job_name IS NOT NULL OR LOWER(o.operation) LIKE '%auto%')`); err != nil {
+			return err
+		}
+		listed := map[string]bool{}
+		for _, row := range rows {
+			listed[common.Text(row["ID"])] = true
+		}
+		for _, row := range byJobs {
+			if !listed[common.Text(row["ID"])] {
+				rows = append(rows, row)
+			}
+		}
+	}
+	r.report.RunsKnown = ok && !cut
 	failed := map[string]string{}
 	for _, row := range rows {
 		run := oracleRun(row, adapters.RunFromGather)
@@ -364,11 +448,11 @@ func (r *statsReading) operations(ctx context.Context, since time.Time) error {
 		JOIN dba_optstat_operations o ON o.id = t.opid
 		WHERE t.status IN ('FAILED', 'TIMED OUT') AND SYS_EXTRACT_UTC(o.start_time) >= TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS')
 		  AND `+fmt.Sprintf(userSchemas, fmt.Sprintf(targetOwner, "t.target"))+`
-		ORDER BY t.start_time DESC NULLS LAST FETCH FIRST `+fmt.Sprint(runsLimit+1)+` ROWS ONLY`, since.UTC().Format(statsTimeFormat))
+		ORDER BY t.start_time DESC NULLS LAST FETCH FIRST `+fmt.Sprint(common.StatsRunLimit+1)+` ROWS ONLY`, since.UTC().Format(statsTimeFormat))
 	if err != nil {
 		return err
 	}
-	tasks, _ = r.cut(tasks, runsLimit, "tasks")
+	tasks, _ = r.cut(tasks, common.StatsRunLimit, "tasks")
 	for _, row := range tasks {
 		run := oracleRun(row, adapters.RunFromTask)
 		if failed[common.Text(row["ID"])] == run.Target || run.Start.IsZero() {
@@ -453,7 +537,7 @@ func (r *statsReading) automaticJob(ctx context.Context, since time.Time) error 
 		       `+timestampUTC("h.job_start_time")+` AS started, `+intervalSeconds("h.job_duration")+` AS seconds
 		FROM dba_autotask_job_history h
 		WHERE h.client_name = 'auto optimizer stats collection' AND SYS_EXTRACT_UTC(h.job_start_time) >= TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS')
-		ORDER BY h.job_start_time DESC FETCH FIRST `+fmt.Sprint(runsLimit)+` ROWS ONLY`, since.UTC().Format(statsTimeFormat))
+		ORDER BY h.job_start_time DESC FETCH FIRST `+fmt.Sprint(common.StatsRunLimit)+` ROWS ONLY`, since.UTC().Format(statsTimeFormat))
 	if err != nil {
 		return err
 	}
@@ -555,11 +639,11 @@ func (r *statsReading) scheduledJobs(ctx context.Context, since time.Time, extra
 		       `+timestampUTC("d.actual_start_date")+` AS started, `+intervalSeconds("d.run_duration")+` AS seconds
 		FROM dba_scheduler_job_run_details d
 		WHERE SYS_EXTRACT_UTC(d.actual_start_date) >= TO_TIMESTAMP(:1, 'YYYY-MM-DD HH24:MI:SS') AND (`+strings.Join(where, " OR ")+`)
-		ORDER BY d.actual_start_date DESC FETCH FIRST `+fmt.Sprint(runsLimit+1)+` ROWS ONLY`, args...)
+		ORDER BY d.actual_start_date DESC FETCH FIRST `+fmt.Sprint(common.StatsRunLimit+1)+` ROWS ONLY`, args...)
 	if err != nil {
 		return err
 	}
-	rows, _ = r.cut(rows, runsLimit, "jobs")
+	rows, _ = r.cut(rows, common.StatsRunLimit, "jobs")
 	for _, row := range rows {
 		message := common.Text(row["ERRORS"])
 		if message == "" {

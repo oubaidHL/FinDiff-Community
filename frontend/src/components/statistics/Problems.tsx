@@ -65,7 +65,7 @@ export default function Problems({ databaseId, view, canEdit, onChange }: { data
                     <select
                       value=""
                       aria-label={t('statistics.snoozeFor', { what: `${kind}, ${subject}` })}
-                      onChange={(e) => act(statisticsApi.snooze(databaseId, f.kind, f.subject, Number(e.target.value) * 24))}
+                      onChange={(e) => act(statisticsApi.snooze(databaseId, f, Number(e.target.value) * 24))}
                       className="shrink-0 rounded-md border border-border bg-background px-2 py-1 text-xs text-foreground outline-none ring-primary/40 focus:ring-2"
                     >
                       <option value="" disabled>{t('statistics.snooze')}</option>

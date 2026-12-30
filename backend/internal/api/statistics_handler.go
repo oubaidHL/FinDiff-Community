@@ -73,13 +73,14 @@ func (s *Server) handleSilenceStatistics(w http.ResponseWriter, r *http.Request)
 	var req struct {
 		Kind    string `json:"kind"`
 		Subject string `json:"subject"`
+		Key     string `json:"key"`
 		Hours   int    `json:"hours"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeError(w, http.StatusBadRequest, "invalid request body")
 		return
 	}
-	id, err := s.stats.Silence(r.Context(), chi.URLParam(r, "id"), req.Kind, req.Subject, req.Hours, actorName(r))
+	id, err := s.stats.Silence(r.Context(), chi.URLParam(r, "id"), req.Kind, req.Subject, req.Key, req.Hours, actorName(r))
 	if err != nil {
 		statisticsError(w, err, http.StatusBadRequest)
 		return

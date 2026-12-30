@@ -66,6 +66,12 @@ func TestTableRules(t *testing.T) {
 		{"old and changed", []adapters.StatisticsObject{table("A.T", func(o *adapters.StatisticsObject) {
 			o.LastAnalyzed, o.Changes, o.Unchanged = ago(31*day), num(3), false
 		})}, []string{"STATS_OLD A.T"}},
+		{"old with an index, but nothing changed", []adapters.StatisticsObject{
+			table("A.T", func(o *adapters.StatisticsObject) { o.LastAnalyzed = ago(40 * day) }),
+			table("A.T", func(o *adapters.StatisticsObject) {
+				o.Kind, o.Name, o.LastAnalyzed, o.Changes = adapters.StatsIndex, "PK", ago(40*day), nil
+			}),
+		}, nil},
 		{"one partition", []adapters.StatisticsObject{
 			table("A.T", func(*adapters.StatisticsObject) {}),
 			table("A.T", func(o *adapters.StatisticsObject) { o.Kind, o.Name, o.Missing = adapters.StatsPartition, "P1", true }),

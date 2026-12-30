@@ -5,6 +5,7 @@ package common
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -12,9 +13,51 @@ import (
 	"github.com/networkini/findiff/backend/internal/readonly"
 )
 
-// StatsObjectLimit is how many tables, and how many parts of tables, are read at most. The ones with
-// a problem come first.
-const StatsObjectLimit = 10_000
+// StatsObjectLimit is how many tables, and how many parts of tables, are read at most, next to the
+// watched ones. StatsRunLimit is the same for the runs. Only tests change them.
+var (
+	StatsObjectLimit = 10_000
+	StatsRunLimit    = 2_000
+)
+
+// namesAtOnce keeps a query below the number of values that every engine takes.
+const namesAtOnce = 500
+
+// Listed reads the first limit rows. When there are more, it also reads the rows of the named tables,
+// wherever they stand. read adds one row to the limit, and only asks for names when it gets some.
+func Listed(limit int, names []string, read func(names []string) ([]map[string]interface{}, error), key func(map[string]interface{}) string) (rows []map[string]interface{}, cut bool, err error) {
+	rows, err = read(nil)
+	if err != nil || len(rows) <= limit {
+		return rows, false, err
+	}
+	var out []map[string]interface{}
+	seen := map[string]bool{}
+	for chunk := range slices.Chunk(names, namesAtOnce) {
+		named, err := read(chunk)
+		if err != nil {
+			return nil, true, err
+		}
+		for _, row := range named {
+			seen[key(row)] = true
+		}
+		out = append(out, named...)
+	}
+	for _, row := range rows[:limit] {
+		if !seen[key(row)] {
+			out = append(out, row)
+		}
+	}
+	return out, true, nil
+}
+
+// InNames is a condition that a column is one of the names, whose first value is number first.
+func InNames(column string, names []string, first int, placeholder func(int) string) (string, []any) {
+	marks, args := make([]string, len(names)), make([]any, len(names))
+	for i, n := range names {
+		marks[i], args[i] = placeholder(first+i), n
+	}
+	return column + " IN (" + strings.Join(marks, ", ") + ")", args
+}
 
 // SelectMaps runs a query on the catalogue of a monitored database, after the read-only guard.
 func SelectMaps(ctx context.Context, db Queryer, query string, args ...any) ([]map[string]interface{}, error) {

@@ -41,6 +41,10 @@ type finding struct {
 	Table          string // the table it is about, if any
 	Seen, Expected string
 	Wait           time.Duration // how long it may stay like this before anybody is told
+
+	// Each part of a table has its own wait and its own alert. say describes some of them.
+	Parts []adapters.StatisticsObject
+	say   func([]adapters.StatisticsObject) string
 }
 
 // evaluate is the whole judgement, without any side effect. watched holds the tables that FinDiff
@@ -110,68 +114,62 @@ func size(objects []adapters.StatisticsObject) int64 {
 
 func judgeTable(table string, objects []adapters.StatisticsObject, set Settings, globallyOff bool, now time.Time) []finding {
 	var out []finding
-	add := func(kind, seen, expected string, wait time.Duration) {
-		out = append(out, finding{Key: kind + "|" + table, Kind: kind, Subject: table, Table: table, Seen: seen, Expected: expected, Wait: wait})
-	}
-	pick := func(test func(adapters.StatisticsObject) bool) (self *adapters.StatisticsObject, parts []adapters.StatisticsObject) {
-		for i, o := range objects {
-			if !test(o) {
-				continue
-			}
-			if o.Kind == adapters.StatsTable {
-				self = &objects[i]
-			} else {
-				parts = append(parts, o)
+	// add looks for the parts with a problem. about says what is wrong with the table itself, lead
+	// comes before the names of its parts.
+	add := func(kind string, test func(adapters.StatisticsObject) bool, about func(adapters.StatisticsObject) string, lead, expected string, wait time.Duration) {
+		var hits []adapters.StatisticsObject
+		for _, o := range objects {
+			if test(o) {
+				hits = append(hits, o)
 			}
 		}
-		return self, parts
+		if len(hits) == 0 {
+			return
+		}
+		say := func(some []adapters.StatisticsObject) string {
+			self, parts := "", []adapters.StatisticsObject{}
+			for _, o := range some {
+				if o.Kind == adapters.StatsTable {
+					self = about(o)
+				} else {
+					parts = append(parts, o)
+				}
+			}
+			return sentence(self, lead, parts)
+		}
+		out = append(out, finding{Key: kind + "|" + table, Kind: kind, Subject: table, Table: table, Seen: say(hits), Expected: expected, Wait: wait, Parts: hits, say: say})
 	}
 	grace := time.Duration(set.GraceHours) * time.Hour
 
 	if set.Missing {
-		if self, parts := pick(func(o adapters.StatisticsObject) bool { return o.Missing }); self != nil || len(parts) > 0 {
-			seen := ""
-			if self != nil {
-				seen = "The table has rows but no statistics."
-			}
-			add(KindMissing, sentence(seen, "No statistics for ", parts), "Statistics for the table and all its parts.", grace)
-		}
+		add(KindMissing, func(o adapters.StatisticsObject) bool { return o.Missing },
+			func(adapters.StatisticsObject) string { return "The table has no statistics." },
+			"No statistics for ", "Statistics for the table and all its parts.", grace)
 	}
 	if set.Stale {
-		if self, parts := pick(func(o adapters.StatisticsObject) bool { return o.Stale }); self != nil || len(parts) > 0 {
-			seen := ""
-			if self != nil {
-				seen = "Too many rows changed since the statistics were gathered" + changesText(*self) + "."
-			}
-			add(KindStale, sentence(seen, "Stale: ", parts), "Statistics that were gathered after the changes.", grace)
-		}
+		add(KindStale, func(o adapters.StatisticsObject) bool { return o.Stale },
+			func(o adapters.StatisticsObject) string {
+				return "Too many rows changed since the statistics were gathered" + changesText(o) + "."
+			}, "Stale: ", "Statistics that were gathered after the changes.", grace)
 	}
 	if set.MaxAgeDays > 0 {
 		limit := now.Add(-time.Duration(set.MaxAgeDays) * 24 * time.Hour)
-		if self, parts := pick(func(o adapters.StatisticsObject) bool {
+		add(KindOld, func(o adapters.StatisticsObject) bool {
 			return o.LastAnalyzed != nil && o.LastAnalyzed.Before(limit) && !o.Unchanged
-		}); self != nil || len(parts) > 0 {
-			seen := ""
-			if self != nil {
-				seen = fmt.Sprintf("The statistics are %d days old%s.", int(now.Sub(*self.LastAnalyzed).Hours()/24), changesText(*self))
-			}
-			add(KindOld, sentence(seen, "Too old: ", parts), fmt.Sprintf("Not older than %d days when rows have changed.", set.MaxAgeDays), 0)
-		}
+		}, func(o adapters.StatisticsObject) string {
+			return fmt.Sprintf("The statistics are %d days old%s.", int(now.Sub(*o.LastAnalyzed).Hours()/24), changesText(o))
+		}, "Too old: ", fmt.Sprintf("Not older than %d days when rows have changed.", set.MaxAgeDays), 0)
 	}
 	if set.Locked {
-		if self, parts := pick(func(o adapters.StatisticsObject) bool { return o.Locked != "" }); self != nil || len(parts) > 0 {
-			seen := ""
-			if self != nil {
-				seen = "The statistics are locked (" + self.Locked + "): nothing renews them."
-			}
-			add(KindLocked, sentence(seen, "Locked: ", parts), "Statistics that are not locked.", 0)
-		}
-		if self, parts := pick(func(o adapters.StatisticsObject) bool { return o.AutoOff }); !globallyOff && (self != nil || len(parts) > 0) {
-			seen := ""
-			if self != nil {
-				seen = "The database does not renew the statistics of this table by itself: that is switched off for it."
-			}
-			add(KindAutoOff, sentence(seen, "Not renewed automatically: ", parts), "Automatic renewal is on.", 0)
+		add(KindLocked, func(o adapters.StatisticsObject) bool { return o.Locked != "" },
+			func(o adapters.StatisticsObject) string {
+				return "The statistics are locked (" + o.Locked + "): nothing renews them."
+			}, "Locked: ", "Statistics that are not locked.", 0)
+		if !globallyOff {
+			add(KindAutoOff, func(o adapters.StatisticsObject) bool { return o.AutoOff },
+				func(adapters.StatisticsObject) string {
+					return "The database does not renew the statistics of this table by itself: that is switched off for it."
+				}, "Not renewed automatically: ", "Automatic renewal is on.", 0)
 		}
 	}
 	return out

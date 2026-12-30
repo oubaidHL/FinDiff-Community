@@ -4,6 +4,7 @@ package mysql
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -17,9 +18,17 @@ import (
 
 // ReadStatistics implements adapters.StatisticsReader for the persistent statistics of InnoDB.
 // MySQL and MariaDB count no changes and keep no list of past runs.
-func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (*adapters.StatisticsReport, error) {
+func (a *Adapter) ReadStatistics(ctx context.Context, want adapters.StatisticsRequest) (*adapters.StatisticsReport, error) {
+	db, err := a.db.Conn(ctx) // one session, because of freshNumbers
+	if err != nil {
+		return nil, fmt.Errorf("reading the statistics: %w", err)
+	}
+	defer db.Close()
+	if err := freshNumbers(ctx, db); err != nil {
+		return nil, fmt.Errorf("reading the statistics: %w", err)
+	}
 	report := &adapters.StatisticsReport{}
-	settings, err := common.SelectMaps(ctx, a.db, `SELECT @@GLOBAL.innodb_stats_persistent AS persistent, @@GLOBAL.innodb_stats_auto_recalc AS recalc, CURRENT_USER() AS login`)
+	settings, err := common.SelectMaps(ctx, db, `SELECT @@GLOBAL.innodb_stats_persistent AS persistent, @@GLOBAL.innodb_stats_auto_recalc AS recalc, CURRENT_USER() AS login`)
 	if err != nil {
 		return nil, fmt.Errorf("reading the statistics: %w", err)
 	}
@@ -32,21 +41,27 @@ func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (
 		{Name: "innodb_stats_auto_recalc", Value: onOff(recalc), Problem: !recalc},
 	}
 
-	tables, err := common.SelectMaps(ctx, a.db, `
+	tables, cut, err := common.Listed(common.StatsObjectLimit, want.Watched, func(names []string) ([]map[string]interface{}, error) {
+		more, args := "", []any(nil)
+		if len(names) > 0 {
+			more, args = common.InNames(`CONCAT(table_schema, '.', table_name)`, names, 1, func(int) string { return "?" })
+			more = " AND " + more
+		}
+		return common.SelectMaps(ctx, db, `
 		SELECT table_schema AS schema_name, table_name AS table_name, engine AS engine, table_rows AS table_rows, create_options AS create_options,
 		       TIMESTAMPDIFF(SECOND, update_time, NOW()) AS changed_age
 		FROM information_schema.tables
-		WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'
-		ORDER BY table_rows DESC LIMIT `+fmt.Sprint(common.StatsObjectLimit+1))
+		WHERE table_schema = DATABASE() AND table_type = 'BASE TABLE'`+more+`
+		ORDER BY table_rows DESC LIMIT `+fmt.Sprint(common.StatsObjectLimit+1), args...)
+	}, func(row map[string]interface{}) string { return common.Text(row["table_name"]) })
 	if err != nil {
 		return nil, fmt.Errorf("reading the statistics: %w", err)
 	}
-	if len(tables) > common.StatsObjectLimit {
-		tables = tables[:common.StatsObjectLimit]
+	if cut {
 		report.Gaps = append(report.Gaps, adapters.StatisticsGap{Part: "truncated_tables", Partial: true})
 	}
 
-	stats, err := common.SelectMaps(ctx, a.db, `
+	stats, err := common.SelectMaps(ctx, db, `
 		SELECT table_name AS table_name, TIMESTAMPDIFF(SECOND, last_update, NOW()) AS age, n_rows AS n_rows
 		FROM mysql.innodb_table_stats WHERE database_name = DATABASE()`)
 	readable := err == nil
@@ -65,6 +80,19 @@ func (a *Adapter) ReadStatistics(ctx context.Context, _ time.Time, _ []string) (
 	}
 	report.Objects = statsObjects(tables, stats, readable, persistent, recalc, time.Now())
 	return report, nil
+}
+
+// freshNumbers keeps MySQL 8 from storing what information_schema.tables says about sizes and times:
+// otherwise reading them writes them to a cache of the server for a day, which all sessions see. The
+// setting is for this session only. It is the one statement that does not pass the read-only guard,
+// and its text is fixed.
+func freshNumbers(ctx context.Context, db *sql.Conn) error {
+	_, err := db.ExecContext(ctx, `SET SESSION information_schema_stats_expiry = 0`)
+	var e *driver.MySQLError
+	if errors.As(err, &e) && e.Number == 1193 {
+		return nil // unknown to MariaDB and MySQL 5.7, which have no such cache
+	}
+	return err
 }
 
 func onOff(on bool) string {

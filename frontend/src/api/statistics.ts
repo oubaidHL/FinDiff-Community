@@ -70,6 +70,7 @@ export interface StatsSilence {
   id: string
   kind: string
   subject: string
+  key: string // of one single problem
   until: string
   created_by: string
 }
@@ -111,6 +112,6 @@ export const statisticsApi = {
   parts: (databaseId: string, table: string) => api.get<StatsObject[]>(`/databases/${databaseId}/statistics/parts?table=${encodeURIComponent(table)}`),
   check: (databaseId: string) => api.post<StatsView>(`/databases/${databaseId}/statistics/check`),
   saveSettings: (databaseId: string, settings: StatsSettings) => api.put<void>(`/databases/${databaseId}/statistics/settings`, settings),
-  snooze: (databaseId: string, kind: string, subject: string, hours: number) => api.post<{ id: string }>(`/databases/${databaseId}/statistics/silences`, { kind, subject, hours }),
+  snooze: (databaseId: string, finding: StatsFinding, hours: number) => api.post<{ id: string }>(`/databases/${databaseId}/statistics/silences`, { kind: finding.kind, subject: finding.subject, key: finding.subject ? '' : finding.key, hours }),
   wake: (id: string) => api.delete<void>(`/statistics-silences/${id}`),
 }

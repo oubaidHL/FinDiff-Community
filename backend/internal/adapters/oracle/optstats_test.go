@@ -28,7 +28,7 @@ func TestObjectsFromTheViews(t *testing.T) {
 		},
 		[]row{base(row{"PARTITION_NAME": "P1", "STALE_STATS": "YES"}), base(row{"PARTITION_NAME": "P1", "SUBPARTITION_NAME": "S1"})},
 		[]row{base(row{"INDEX_NAME": "I"})},
-		[]row{{"TABLE_OWNER": "A", "TABLE_NAME": "T", "PARTITION_NAME": "P1", "CHANGES": "7"}},
+		[]row{{"OWNER": "A", "TABLE_NAME": "T", "PARTITION_NAME": "P1", "CHANGES": "7"}},
 		true, []row{{"OWNER": "A", "TABLE_NAME": "T"}})
 
 	if len(got) != 7 {
@@ -52,8 +52,42 @@ func TestObjectsFromTheViews(t *testing.T) {
 	if o := got[5]; o.Kind != adapters.StatsSubpartition || o.Name != "P1.S1" {
 		t.Errorf("subpartition: %+v", o)
 	}
-	if o := got[6]; o.Kind != adapters.StatsIndex || o.Name != "I" || o.Changes != nil {
+	if o := got[6]; o.Kind != adapters.StatsIndex || o.Name != "I" || o.Changes != nil || !o.Unchanged {
 		t.Errorf("index: %+v", o)
+	}
+}
+
+// An index has no count of changes: it is as unchanged as its table. Otherwise every table that never
+// changes would get an alert for its old index.
+func TestAnIndexIsUnchangedWhenItsTableIs(t *testing.T) {
+	at := func(table string) row {
+		return row{"OWNER": "A", "TABLE_NAME": table, "LAST_ANALYZED": "2026-01-01 03:00:00", "NUM_ROWS": int64(10)}
+	}
+	index := func(table string) row { r := at(table); r["INDEX_NAME"] = "PK_" + table; return r }
+	changes := []row{{"OWNER": "A", "TABLE_NAME": "BUSY", "CHANGES": int64(3)}}
+	for _, complete := range []bool{true, false} { // false: the list of changes was cut, or cannot be read
+		for _, o := range oracleObjects([]row{at("QUIET"), at("BUSY")}, nil, []row{index("QUIET"), index("BUSY"), index("NOT_LISTED")}, changes, complete, nil) {
+			if want := o.Table != "A.BUSY"; o.Unchanged != want {
+				t.Errorf("complete %v: %+v", complete, o)
+			}
+		}
+	}
+}
+
+func TestPartsThatWereNeverUsedAreNotMissing(t *testing.T) {
+	at := func(table, partition, sub, segment string) row {
+		return row{"OWNER": "A", "TABLE_NAME": table, "PARTITION_NAME": partition, "SUBPARTITION_NAME": sub, "SEGMENT_CREATED": segment}
+	}
+	got := oracleObjects([]row{at("T", "", "", "N/A"), at("UNUSED", "", "", "N/A"), at("PLAIN", "", "", "YES")},
+		[]row{at("T", "P1", "", ""), at("T", "P2", "", ""), at("T", "P1", "S1", ""), at("T", "P2", "S2", "NO"), at("UNUSED", "P1", "", "NO")}, nil, nil, true, nil)
+	want := map[string]bool{"A.T ": true, "A.T P1": true, "A.T P1.S1": true, "A.T P2": false, "A.T P2.S2": false, "A.UNUSED ": false, "A.UNUSED P1": false, "A.PLAIN ": true}
+	for _, o := range got {
+		if missing, ok := want[o.Table+" "+o.Name]; !ok || o.Missing != missing {
+			t.Errorf("%+v", o)
+		}
+	}
+	if len(got) != len(want) {
+		t.Errorf("%d objects", len(got))
 	}
 }
 

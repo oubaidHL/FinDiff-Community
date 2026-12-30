@@ -81,7 +81,7 @@ test('a rule finds the problem, sends one alert, and the problem can be snoozed'
   await expect(dialog).toBeHidden()
   await check(page)
   const problem = page.getByRole('listitem').filter({ hasText: 'Missing statistics' })
-  await expect(problem).toContainText('The table has rows but no statistics.')
+  await expect(problem).toContainText('The table has no statistics.')
   await expect(problem).toContainText('Alert raised')
   await expect.poll(() => alerts.length).toBe(1)
   expect(alerts[0]).toMatchObject({ event: 'FINDIFF_STATISTICS', change_type: 'STATS_MISSING', table_raw: 'rates' })

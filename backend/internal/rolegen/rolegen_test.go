@@ -11,7 +11,7 @@ import (
 
 func TestStatisticsGrants(t *testing.T) {
 	for engine, want := range map[string][]string{
-		"oracle":   {"GRANT SELECT ON \"A\".\"T\" TO r;", "-- GRANT SELECT_CATALOG_ROLE TO r;"},
+		"oracle":   {"GRANT SELECT ON \"A\".\"T\" TO r;", "-- GRANT SELECT_CATALOG_ROLE TO r;", "show the code of all jobs"},
 		"mysql":    {"GRANT SELECT ON mysql.innodb_table_stats TO 'r'@'%';"},
 		"postgres": {"needs no other right"},
 		"mssql":    {"needs no other right"},

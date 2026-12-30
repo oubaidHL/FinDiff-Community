@@ -11,10 +11,16 @@ import (
 // optimizer statistics: how old they are and how their gathering went. It never gathers, locks,
 // deletes or flushes anything.
 type StatisticsReader interface {
-	// ReadStatistics reports the gather runs that started after runsSince. jobs are extra names of
-	// scheduler jobs (OWNER.NAME, * for anything) that gather statistics although nothing in the
-	// database says so.
-	ReadStatistics(ctx context.Context, runsSince time.Time, jobs []string) (*StatisticsReport, error)
+	ReadStatistics(ctx context.Context, want StatisticsRequest) (*StatisticsReport, error)
+}
+
+type StatisticsRequest struct {
+	RunsSince time.Time // gather runs that started earlier are left out
+	// Jobs are extra names of scheduler jobs (OWNER.NAME, * for anything) that gather statistics
+	// although nothing in the database says so.
+	Jobs []string
+	// Watched are the tables, as TableMetadata.QualifiedName, that are read however many there are.
+	Watched []string
 }
 
 // Kinds of StatisticsObject.
@@ -36,9 +42,9 @@ type StatisticsObject struct {
 	NumRows      *int64     `json:"num_rows"`         // as the statistics say
 	Changes      *int64     `json:"changes"`          // rows changed since the last gathering; nil: not known
 	StaleAfter   *int64     `json:"stale_after"`      // number of changes that makes them stale, where the engine tells
-	Unchanged    bool       `json:"unchanged"`        // no change is known since the last gathering
+	Unchanged    bool       `json:"unchanged"`        // no change is known since the last gathering; also when changes cannot be known
 	Stale        bool       `json:"stale"`            // too many rows changed since
-	Missing      bool       `json:"missing"`          // there are rows but no statistics
+	Missing      bool       `json:"missing"`          // never gathered, although there may be rows
 	Locked       string     `json:"locked,omitempty"` // what is locked: ALL, DATA, CACHE
 	AutoOff      bool       `json:"auto_off"`         // the database does not renew them by itself
 	Incremental  bool       `json:"incremental"`      // global statistics are derived from the partitions
