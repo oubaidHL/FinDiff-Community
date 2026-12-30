@@ -87,6 +87,19 @@ func median(xs []float64) float64 {
 	return (s[n/2-1] + s[n/2]) / 2
 }
 
+// Usual says what is typical in the history of a value, and from where on a new one is unusual: five
+// scaled median absolute deviations above the median, but at least three times the median and at
+// least floor.
+func Usual(history []float64, floor float64) (typical, threshold float64) {
+	typical = median(history)
+	devs := make([]float64, len(history))
+	for i, v := range history {
+		devs[i] = math.Abs(v - typical)
+	}
+	mad := median(devs) * 1.4826 // scaled to be comparable with a standard deviation
+	return typical, max(typical+madK*mad, typical*ratioFloor, floor)
+}
+
 // hourDistance is the circular distance between two hours of day (23 and 0 are 1 apart).
 func hourDistance(a, b int) int {
 	d := a - b
@@ -109,14 +122,7 @@ func Evaluate(history []Batch, current Batch) []Finding {
 		for i, b := range history {
 			sizes[i] = float64(b.Size)
 		}
-		med := median(sizes)
-		devs := make([]float64, len(sizes))
-		for i, s := range sizes {
-			devs[i] = math.Abs(s - med)
-		}
-		mad := median(devs) * 1.4826 // scaled to be comparable with a standard deviation
-		threshold := math.Max(med+madK*mad, med*ratioFloor)
-		threshold = math.Max(threshold, absoluteFloor)
+		med, threshold := Usual(sizes, absoluteFloor)
 		if float64(current.Size) > threshold {
 			findings = append(findings, Finding{
 				Kind:     KindVolumeSpike,

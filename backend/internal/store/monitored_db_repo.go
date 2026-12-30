@@ -140,6 +140,9 @@ func (s *Store) DeleteMonitoredDatabase(ctx context.Context, id string) error {
 		// a report for a deleted database could only fail forever
 		`DELETE FROM report_schedules WHERE database_id = ?1`,
 		`DELETE FROM quality_rules WHERE database_id = ?1`,
+		`DELETE FROM stats_watch WHERE database_id = ?1`,
+		`DELETE FROM stats_findings WHERE database_id = ?1`,
+		`DELETE FROM stats_silences WHERE database_id = ?1`,
 		`DELETE FROM dump_schedules WHERE database_id = ?1 OR source_database_id = ?1`,
 		`DELETE FROM snapshot_rows WHERE snapshot_id IN (SELECT id FROM snapshots WHERE database_id = ?)`,
 		`DELETE FROM snapshots WHERE database_id = ?`,

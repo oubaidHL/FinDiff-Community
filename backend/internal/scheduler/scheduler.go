@@ -41,6 +41,8 @@ type Scheduler struct {
 	runReports func(context.Context)
 	// runQuality checks the data-quality rules that are due; set via SetQualityRunner.
 	runQuality func(context.Context)
+	// runStatistics checks the optimizer statistics that are due; set via SetStatisticsRunner.
+	runStatistics func(context.Context)
 	// sendNotice delivers a plain message through the alert channels; set via SetNoticeSender.
 	sendNotice func(context.Context, notify.Notice)
 
@@ -87,6 +89,13 @@ func (sch *Scheduler) SetQualityRunner(f func(context.Context)) {
 	sch.mu.Lock()
 	defer sch.mu.Unlock()
 	sch.runQuality = f
+}
+
+// SetStatisticsRunner registers the job that watches the optimizer statistics (looked at every 5 minutes).
+func (sch *Scheduler) SetStatisticsRunner(f func(context.Context)) {
+	sch.mu.Lock()
+	defer sch.mu.Unlock()
+	sch.runStatistics = f
 }
 
 // SetNoticeSender registers how the scheduler alerts people.
@@ -154,6 +163,17 @@ func (sch *Scheduler) Reload(ctx context.Context) error {
 			run(ctx)
 		}))); err != nil {
 			log.Printf("scheduler: failed to schedule data-quality checks: %v", err)
+		}
+	}
+
+	if sch.runStatistics != nil {
+		run := sch.runStatistics
+		if _, err := c.AddJob("*/5 * * * *", cron.NewChain(cron.SkipIfStillRunning(cron.DiscardLogger)).Then(cron.FuncJob(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Hour)
+			defer cancel()
+			run(ctx)
+		}))); err != nil {
+			log.Printf("scheduler: failed to schedule the statistics checks: %v", err)
 		}
 	}
 

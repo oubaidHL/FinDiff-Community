@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/networkini/findiff/backend/internal/adapters/common"
+	"github.com/networkini/findiff/backend/internal/adapters/oracle"
 )
 
 // Result is what a caller renders: either SQL to run, or (for an engine with
@@ -70,6 +71,7 @@ func generatePostgres(role string, tables []string) Result {
 	for _, t := range tables {
 		fmt.Fprintf(&b, "GRANT SELECT ON %s TO %s;\n", common.QuoteDotted(t, '"', '"'), role)
 	}
+	b.WriteString("-- The Statistics page needs no other right.\n")
 	return Result{Engine: "postgres", SQL: b.String()}
 }
 
@@ -79,6 +81,8 @@ func generateMySQL(role string, tables []string) Result {
 	for _, t := range tables {
 		fmt.Fprintf(&b, "GRANT SELECT ON %s TO '%s'@'%%';\n", common.QuoteDotted(t, '`', '`'), role)
 	}
+	b.WriteString("\n-- For the Statistics page: when the statistics of each table were gathered.\n")
+	fmt.Fprintf(&b, "GRANT SELECT ON mysql.innodb_table_stats TO '%s'@'%%';\n", role)
 	b.WriteString("FLUSH PRIVILEGES;\n")
 	return Result{Engine: "mysql", SQL: b.String()}
 }
@@ -90,6 +94,7 @@ func generateMSSQL(role string, tables []string) Result {
 	for _, t := range tables {
 		fmt.Fprintf(&b, "GRANT SELECT ON %s TO %s;\n", common.QuoteDotted(t, '[', ']'), role)
 	}
+	b.WriteString("-- The Statistics page needs no other right.\n")
 	return Result{Engine: "mssql", SQL: b.String()}
 }
 
@@ -100,6 +105,13 @@ func generateOracle(role string, tables []string) Result {
 	for _, t := range tables {
 		fmt.Fprintf(&b, "GRANT SELECT ON %s TO %s;\n", common.QuoteDotted(t, '"', '"'), role)
 	}
+	b.WriteString("\n-- For the Statistics page: the state of the optimizer statistics and the runs that gather them.\n" +
+		"-- Run this part as SYS (SYSDBA). These views hold no table data. Leave out what you do not want to give:\n" +
+		"-- the page says what is missing.\n")
+	for _, v := range oracle.StatisticsViews {
+		fmt.Fprintf(&b, "GRANT SELECT ON SYS.%s TO %s;\n", v, role)
+	}
+	fmt.Fprintf(&b, "-- Or one wider grant instead of the lines above, which opens the whole data dictionary:\n-- GRANT SELECT_CATALOG_ROLE TO %s;\n", role)
 	return Result{Engine: "oracle", SQL: b.String()}
 }
 

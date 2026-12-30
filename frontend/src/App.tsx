@@ -14,6 +14,7 @@ import DriftViewPage from '@/pages/DriftViewPage'
 import SystemHealthPage from '@/pages/SystemHealthPage'
 import AuditLogPage from '@/pages/AuditLogPage'
 import DataIntegrityPage from '@/pages/DataIntegrityPage'
+import StatisticsPage from '@/pages/StatisticsPage'
 import SettingsPage from '@/pages/SettingsPage'
 import AboutPage from '@/pages/AboutPage'
 import DumpsPage from '@/pages/DumpsPage'
@@ -71,6 +72,7 @@ function Routed() {
         <Route path="/system-health" element={<SystemHealthPage />} />
         <Route path="/audit-log" element={<AuditLogPage />} />
         <Route path="/data-integrity" element={<DataIntegrityPage />} />
+        <Route path="/statistics" element={<StatisticsPage />} />
         <Route path="/dumps" element={<DumpsPage />} />
         <Route path="/share-requests" element={<ShareRequestsPage />} />
         <Route path="/settings" element={<SettingsPage />} />

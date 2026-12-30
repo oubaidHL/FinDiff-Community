@@ -10,6 +10,7 @@ import { PROJECT_URL, sourceFile, sourceUrl } from '@/lib/project'
 export default function AboutPage() {
   const { t } = useTranslation()
   const { status } = useVersion()
+  const features = t('about.features', { returnObjects: true }) as string[]
   const paragraphs = t('about.storyParagraphs', { returnObjects: true }) as string[]
 
   return (
@@ -28,6 +29,15 @@ export default function AboutPage() {
             <LinkPill href={`${PROJECT_URL}/discussions`} icon={MessagesSquare} label={t('about.communityLabel')} />
             <LinkPill href={`${PROJECT_URL}/discussions/categories/report-a-bug`} icon={Bug} label={t('about.reportBugLabel')} />
           </div>
+        </section>
+
+        <section className="mb-8">
+          <h2 className="mb-3 text-sm font-semibold uppercase tracking-wide text-muted-foreground">{t('about.featuresHeading')}</h2>
+          <ul className="list-disc space-y-1.5 pl-5 text-sm leading-relaxed text-foreground">
+            {features.map((f) => (
+              <li key={f}>{f}</li>
+            ))}
+          </ul>
         </section>
 
         <section className="mb-8">

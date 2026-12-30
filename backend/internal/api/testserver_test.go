@@ -21,6 +21,7 @@ import (
 	"github.com/networkini/findiff/backend/internal/notify"
 	"github.com/networkini/findiff/backend/internal/quality"
 	"github.com/networkini/findiff/backend/internal/scheduler"
+	"github.com/networkini/findiff/backend/internal/statswatch"
 	"github.com/networkini/findiff/backend/internal/store"
 	"github.com/networkini/findiff/backend/internal/telemetry"
 )
@@ -53,6 +54,7 @@ func newTestApp(t *testing.T) *testApp {
 	snapshots := diffengine.NewService(st, box, rec, dispatcher, hub)
 	srv := NewServer(st, box, auth.New(st), rec, snapshots, scheduler.New(st, snapshots, rec, aiSvc), dispatcher, aiSvc, hub)
 	srv.SetQualityService(quality.New(st, box))
+	srv.SetStatisticsService(statswatch.New(st, box, rec, dispatcher))
 	ts := httptest.NewServer(srv.Router())
 	t.Cleanup(ts.Close)
 	return &testApp{t: t, store: st, srv: srv, url: ts.URL}

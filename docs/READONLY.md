@@ -22,3 +22,6 @@ Engine-specific notes:
 - **MySQL/MariaDB**: `GRANT SELECT ON dbname.* TO 'findiff_reader'@'%';`
 - **MSSQL**: add the login to the `db_datareader` role on each database FinDiff should see.
 - **Oracle**: `GRANT SELECT ANY TABLE TO findiff_reader;` (or per-schema grants for tighter scope).
+
+The Statistics page needs a few more read rights on Oracle and MySQL/MariaDB, listed in
+[REFERENCE.md](REFERENCE.md#optimizer-statistics). They give no way to gather, lock or flush statistics.

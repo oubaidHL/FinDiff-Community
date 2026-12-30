@@ -24,6 +24,7 @@ import (
 	"github.com/networkini/findiff/backend/internal/reportsched"
 	"github.com/networkini/findiff/backend/internal/scheduler"
 	"github.com/networkini/findiff/backend/internal/sso"
+	"github.com/networkini/findiff/backend/internal/statswatch"
 	"github.com/networkini/findiff/backend/internal/store"
 	"github.com/networkini/findiff/backend/internal/telemetry"
 	"github.com/networkini/findiff/backend/internal/updatecheck"
@@ -87,6 +88,8 @@ func main() {
 	sched.SetNoticeSender(dispatcher.SendNotice)
 	qualitySvc := quality.New(s, box)
 	sched.SetQualityRunner(func(ctx context.Context) { qualitySvc.RunDue(ctx, time.Now(), rec, dispatcher.SendNotice) })
+	statsSvc := statswatch.New(s, box, rec, dispatcher)
+	sched.SetStatisticsRunner(statsSvc.RunDue)
 	summarySvc := dailysummary.New(s, aiSvc, dispatcher, rec)
 	sched.SetSummaryRunner(summarySvc.RunDue)
 	if err := sched.Reload(context.Background()); err != nil {
@@ -99,6 +102,7 @@ func main() {
 	ssoStore := sso.NewStore(s, box)
 	server.SetSSO(ssoStore, sso.NewFlow(ssoStore, box))
 	server.SetQualityService(qualitySvc)
+	server.SetStatisticsService(statsSvc)
 	server.SetReportScheduler(reportSvc)
 
 	if tok := os.Getenv("FINDIFF_METRICS_TOKEN"); tok != "" {

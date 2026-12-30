@@ -12,6 +12,7 @@ How each part of FinDiff works, for administrators and developers. To install Fi
 - [Schema (DDL) change detection](#schema-ddl-change-detection)
 - [Two-factor authentication (TOTP)](#two-factor-authentication-totp)
 - [Anomaly detection](#anomaly-detection)
+- [Optimizer statistics](#optimizer-statistics)
 - [Scheduled drift checks](#scheduled-drift-checks)
 - [Reviewing changes: acknowledge, assign, comment, link a ticket](#reviewing-changes-acknowledge-assign-comment-link-a-ticket)
 - [AI Copilot: streaming answers](#ai-copilot-streaming-answers)
@@ -126,6 +127,56 @@ Each scan's batch of changes for a table is compared with that table's own histo
 - Nothing is flagged until there is enough history; a table with few, irregular changes will rarely be flagged by design. A finding for the same table and kind is suppressed for an hour after it fires.
 - Batches that fall inside a declared expected-change window are never flagged.
 - The rules are deliberately simple and explainable (each finding states the observed and typical value) rather than a trained model; thresholds are constants in `internal/anomaly`.
+
+## Optimizer statistics
+
+A database plans its queries with statistics about its tables. When the job that gathers them fails, nobody notices until a query gets slow. The **Statistics** page shows, per database, how fresh the statistics are and whether the runs work, and sends an alert when something is wrong. FinDiff only reads: it never gathers, locks or flushes statistics.
+
+FinDiff checks every 6 hours by default; editors can start a check with *Check now*, change the settings, and snooze a problem. Viewers can read everything.
+
+<img src="images/statistics.webp" width="900" alt="Statistics page of an Oracle database with invented data: a failed gather job, locked, missing and stale statistics, and the list of tables">
+
+**What each engine tells**
+
+| Engine | Per table | Past runs |
+|---|---|---|
+| Oracle 12c and later | Tables, partitions, subpartitions and indexes: last gathered, rows, stale, missing, locked, incremental, rows changed since | Calls of `DBMS_STATS`, failed objects within them, the automatic job, and scheduler jobs that call `DBMS_STATS`: status, duration, error |
+| PostgreSQL | Tables and partitions: last analyzed (by hand or by autovacuum), rows, changed rows against the autovacuum threshold, autovacuum switched off for a table | Not kept by the engine |
+| SQL Server | Statistics of tables, indexes and columns: last updated, rows, changed rows against the update threshold, incremental, automatic update switched off (`NORECOMPUTE`, or `AUTO_UPDATE_STATISTICS` of the database) | Not shown (SQL Server Agent jobs are not read) |
+| MySQL, MariaDB | Tables: last update of the persistent InnoDB statistics, rows, automatic recalculation switched off | Not kept by the engine |
+| SQLite | Whether `ANALYZE` was run for each table with an index | Not kept by the engine |
+
+**Rules.** They apply to the tables you watch and to large tables (1,000,000 rows or more). The rules about runs apply to the whole database. All numbers can be changed per database.
+
+| Alert (`change_type`) | When | Default |
+|---|---|---|
+| `STATS_STALE` | The engine counts the statistics as stale | on, after 48 hours |
+| `STATS_MISSING` | Rows, but no statistics | on, after 48 hours (off for SQLite) |
+| `STATS_OLD` | Older than this many days. Tables without a known change do not count | 30 days |
+| `STATS_LOCKED` | The statistics are locked | on |
+| `STATS_AUTO_OFF` | The automatic renewal is switched off for the table or the database (same switch as locked) | on |
+| `STATS_GATHER_FAILED` | A run of the last 7 days failed, ran out of time or was stopped, and no later run made up for it | on |
+| `STATS_GATHER_SLOW` | The last run took longer than `median + 5 × scaled-MAD` and 3× the median of the runs before it, and more than 5 minutes. Needs 5 earlier runs | on |
+| `STATS_NO_RECENT_RUN` | No automatic or scheduled run succeeded in this many hours | 48 hours |
+
+- The 48 hours give the next nightly run the time to repair stale or missing statistics before anybody is told.
+- Each alert says what was seen and what was expected. It is given to your alert channels once per problem; a new failed run is a new problem. As for every alert, a message that a channel did not take is written down under System Health and not sent again. The event is `FINDIFF_STATISTICS`, and alert rules can route it by table and kind. These alerts never open a PagerDuty or Opsgenie incident.
+- A **snooze** (1, 7 or 30 days) holds back the alert, not the problem on the page. A problem that is still there when the snooze ends is sent then.
+- The descriptions of the problems are in English, in alerts and on the page.
+
+**Good to know about Oracle**
+
+- `DBA_TAB_MODIFICATIONS`, the source of the rows changed since, is only written from memory from time to time by the database. The number can be behind, and a table can become stale a little later than it really is. FinDiff does not call the procedure that flushes it (`DBMS_STATS.FLUSH_DATABASE_MONITORING_INFO`), because that would be a write.
+- Scheduler jobs are found when their action, their program or a procedure they call directly uses `DBMS_STATS`. Name other jobs in the settings, as `OWNER.NAME` with `*` for any text. Jobs of `SYS` are left out unless you name them.
+- Oracle keeps the list of runs for about a month. FinDiff reads the last 30 days.
+- System schemas are left out, as [everywhere](#oracle-system-schemas-are-left-out), also in the list of runs: Oracle's automatic job fails for a few objects of `SYS` every night, and nobody can repair that.
+- At most 10,000 tables, 10,000 partitions and 10,000 indexes are read, those with a problem first. The page says when there are more.
+
+**Rights.** *Databases → Read-only role SQL* writes these grants for you.
+
+- **Oracle:** `SELECT` on these views, given by `SYS`: `DBA_TAB_STATISTICS`, `DBA_IND_STATISTICS`, `DBA_TABLES`, `DBA_INDEXES`, `DBA_TAB_PARTITIONS`, `DBA_TAB_SUBPARTITIONS`, `DBA_TAB_MODIFICATIONS`, `DBA_TAB_STAT_PREFS`, `DBA_OPTSTAT_OPERATIONS`, `DBA_OPTSTAT_OPERATION_TASKS`, `DBA_AUTOTASK_CLIENT`, `DBA_AUTOTASK_JOB_HISTORY`, `DBA_SCHEDULER_JOBS`, `DBA_SCHEDULER_PROGRAMS`, `DBA_SCHEDULER_JOB_RUN_DETAILS`, `DBA_DEPENDENCIES`. `SELECT_CATALOG_ROLE` works too, but opens the whole data dictionary. Without them FinDiff uses the `ALL_` views, which show only the tables the login may read, and the page names what is missing and the grant for it.
+- **MySQL, MariaDB:** `SELECT` on `mysql.innodb_table_stats`, for the time of the last update.
+- **PostgreSQL, SQL Server, SQLite:** nothing more than reading the tables.
 
 ## Scheduled drift checks
 

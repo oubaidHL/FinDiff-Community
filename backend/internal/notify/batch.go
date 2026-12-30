@@ -71,6 +71,10 @@ func formatBatch(payloads []Payload) string {
 		return strings.Join(parts, "\n")
 	}
 
+	if allStatistics(payloads) {
+		return formatStatisticsBatch(payloads)
+	}
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "*%d changes* detected (%s)\n", len(payloads), payloads[0].Environment)
 	for _, tc := range summarizeByTable(payloads) {
@@ -114,7 +118,13 @@ func batchTitle(payloads []Payload) string {
 		if p.Event == EventNotice {
 			return p.noticeTitle()
 		}
+		if p.Event == EventStatistics {
+			return fmt.Sprintf("%s — %s", labelOrRaw(p), statisticsTitle(p.ChangeType))
+		}
 		return fmt.Sprintf("%s — %s", labelOrRaw(p), p.ChangeType)
+	}
+	if allStatistics(payloads) {
+		return fmt.Sprintf("%d problems with optimizer statistics", len(payloads))
 	}
 	tables := summarizeByTable(payloads)
 	if len(tables) == 1 {

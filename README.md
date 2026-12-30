@@ -31,6 +31,7 @@ FinDiff sits **next to** your databases and watches those tables for you:
 - **See every change**, row by row, with the old and the new value.
 - **Get an alert** in Slack, Teams, by e-mail or on a webhook.
 - **Compare environments** and find where staging and production differ.
+- **Watch the optimizer statistics**: stale, missing or locked ones, and gather runs that fail.
 - **Back up, move and share databases**, with personal data replaced by invented values.
 - **Ask the AI Copilot** what happened, with a cloud model or a fully local one.
 
@@ -135,6 +136,20 @@ Click a group to open it.
 - **Data Integrity checks**: referential integrity (orphaned foreign keys)
   across all supported engines, plus Oracle-specific invalid PL/SQL object
   detection.
+
+</details>
+
+<details>
+<summary><b>Optimizer statistics</b></summary>
+
+- **Statistics page** per database: when the statistics of each table, partition and index were last
+  gathered, how many rows changed since, and which are stale, missing or locked.
+- **Oracle**: the last `DBMS_STATS` runs, the automatic job and your own scheduler jobs, with status,
+  duration and error.
+- **Alerts** through your channels for old, stale, missing or locked statistics, runs that fail, time out or
+  take much longer than usual, and no run at all. Each problem can be snoozed.
+- PostgreSQL, SQL Server, MySQL, MariaDB and SQLite with what each engine knows. FinDiff only reads: it never
+  gathers, locks or flushes statistics. [How it works](docs/REFERENCE.md#optimizer-statistics)
 
 </details>
 

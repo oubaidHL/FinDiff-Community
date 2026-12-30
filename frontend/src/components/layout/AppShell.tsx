@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
-import { LayoutDashboard, Database, Table2, History, GitCompare, Activity, ScrollText, ShieldCheck, Settings, Info, LogOut, Sparkles, Menu, X, DatabaseBackup, Share2 } from 'lucide-react'
+import { LayoutDashboard, Database, Table2, History, GitCompare, Activity, ScrollText, ShieldCheck, Settings, Info, LogOut, Sparkles, Menu, X, DatabaseBackup, Share2, Gauge } from 'lucide-react'
 import { useAuth } from '@/hooks/useAuth'
 import { hasRole } from '@/lib/roles'
 import { useOnboarding } from '@/hooks/useOnboarding'
@@ -47,6 +47,7 @@ export default function AppShell() {
     { to: '/system-health', label: t('nav.systemHealth'), icon: Activity },
     ...(hasRole(user, 'admin') ? [{ to: '/audit-log', label: t('nav.auditLog'), icon: ScrollText }] : []),
     { to: '/data-integrity', label: t('nav.dataIntegrity'), icon: ShieldCheck },
+    { to: '/statistics', label: t('nav.statistics'), icon: Gauge },
     ...(hasRole(user, 'admin') ? [{ to: '/dumps', label: t('nav.dumps'), icon: DatabaseBackup }] : []),
     // Editors cannot see dumps, but may ask an administrator to share one; admins decide on the Dumps page.
     ...(hasRole(user, 'editor') && !hasRole(user, 'admin') ? [{ to: '/share-requests', label: t('nav.shareRequests'), icon: Share2 }] : []),

@@ -23,7 +23,7 @@ test('the About page links to GitHub, copies the debug info and calls no other s
   await expect(linkedIn).toHaveAttribute('target', '_blank')
   await expect(linkedIn).toHaveAttribute('rel', 'noopener noreferrer')
   await expect(page.getByRole('link', { name: 'GitHub profile' })).toHaveAttribute('href', 'https://github.com/oubaidHL')
-  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Version', 'Free and open source', 'Why FinDiff exists', 'Built by', 'Licence'])
+  await expect(page.getByRole('main').getByRole('heading', { level: 2 })).toHaveText(['Version', 'Free and open source', 'What FinDiff does', 'Why FinDiff exists', 'Built by', 'Licence'])
 
   await page.getByRole('button', { name: 'Copy debug info' }).click()
   await expect(page.getByText('Copied. Paste it into your bug report.')).toBeVisible()

@@ -25,6 +25,7 @@ import (
 	"github.com/networkini/findiff/backend/internal/reportsched"
 	"github.com/networkini/findiff/backend/internal/scheduler"
 	"github.com/networkini/findiff/backend/internal/sso"
+	"github.com/networkini/findiff/backend/internal/statswatch"
 	"github.com/networkini/findiff/backend/internal/store"
 	"github.com/networkini/findiff/backend/internal/telemetry"
 	"github.com/networkini/findiff/backend/internal/updatecheck"
@@ -49,6 +50,7 @@ type Server struct {
 	updates *updatecheck.Checker
 	reports *reportsched.Service
 	quality *quality.Service
+	stats   *statswatch.Service
 	ssoCfg  *sso.Store
 	ssoFlow *sso.Flow
 
@@ -119,6 +121,8 @@ func (s *Server) Router() http.Handler {
 		r.Get("/api/users/assignable", s.handleAssignableUsers)
 		r.Get("/api/databases/{id}/anomalies", s.handleListAnomalies)
 		r.Get("/api/databases/{id}/quality-rules", s.handleListQualityRules)
+		r.Get("/api/databases/{id}/statistics", s.handleGetStatistics)
+		r.Get("/api/databases/{id}/statistics/parts", s.handleGetStatisticsParts)
 		r.Get("/api/drift-watches", s.handleListDriftWatches)
 		r.Get("/api/reports/compliance", s.handleComplianceReport)
 		r.Get("/api/expected-changes", s.handleListExpectedChanges)
@@ -167,6 +171,11 @@ func (s *Server) Router() http.Handler {
 			r.Get("/api/databases/{id}/integrity-check", s.handleIntegrityCheck)
 			r.Get("/api/databases/{id}/coverage-check", s.handleCoverageCheck)
 			r.Post("/api/databases/{id}/quality-rules", s.handleCreateQualityRule)
+
+			r.Post("/api/databases/{id}/statistics/check", s.handleCheckStatistics)
+			r.Put("/api/databases/{id}/statistics/settings", s.handleSaveStatisticsSettings)
+			r.Post("/api/databases/{id}/statistics/silences", s.handleSilenceStatistics)
+			r.Delete("/api/statistics-silences/{id}", s.handleDeleteStatisticsSilence)
 
 			// Share requests: editors ask, an administrator decides. Metadata only; no download rights.
 			r.Get("/api/share-requests/shareable", s.handleListShareable)

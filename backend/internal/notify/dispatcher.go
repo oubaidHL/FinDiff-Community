@@ -218,7 +218,7 @@ func (d *Dispatcher) send(ctx context.Context, ch ChannelConfig, payloads []Payl
 func withoutInformational(payloads []Payload) []Payload {
 	out := make([]Payload, 0, len(payloads))
 	for _, p := range payloads {
-		if p.Event != EventDailySummary && p.Event != EventNotice {
+		if p.Event != EventDailySummary && p.Event != EventNotice && p.Event != EventStatistics {
 			out = append(out, p)
 		}
 	}

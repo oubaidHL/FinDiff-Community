@@ -40,6 +40,9 @@ func formatSummary(payload Payload) string {
 	if payload.Event == EventNotice {
 		return formatNotice(payload)
 	}
+	if payload.Event == EventStatistics {
+		return formatStatistics(payload)
+	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "*%s* — %s (%s)\n", payload.TableLabel, payload.ChangeType, payload.Environment)
 	if payload.Category != "" {

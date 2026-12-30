@@ -33,7 +33,7 @@ test.beforeAll(async ({ request }) => {
 
 test('every page fits a phone', async ({ page }) => {
   await signIn(page, ctx.admin.username, ctx.admin.password)
-  const paths = ['/', '/databases', '/schema-manager', '/diff-timeline', '/drift-view', '/system-health', '/audit-log', '/data-integrity', '/dumps', '/about', '/settings']
+  const paths = ['/', '/databases', '/schema-manager', '/diff-timeline', '/drift-view', '/system-health', '/audit-log', '/data-integrity', '/statistics', '/dumps', '/about', '/settings']
   for (const language of ['fr', 'en']) {
     await page.evaluate((l) => localStorage.setItem('findiff_language', l), language)
     for (const path of paths) {
